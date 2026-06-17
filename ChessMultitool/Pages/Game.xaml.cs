@@ -94,16 +94,6 @@ public partial class ChessGame : ContentPage
         AddTapGesture();
         UpdateNavButtons();
         UpdateCapturesUI();
-
-        bool showEval = Preferences.Get("pref_eval_bar", true);
-        EvalBarContainer.IsVisible = showEval;
-
-#if DEBUG
-        ShareLogsBtn.IsVisible = true;
-#else
-        ShareLogsBtn.IsVisible = false;
-#endif
-
     }
 
     /// <summary>Constructeur par défaut (humain blanc contre IA noire).</summary>
@@ -114,9 +104,11 @@ public partial class ChessGame : ContentPage
 
     private readonly string? selectedOpeningForGame;
     private readonly int? selectedAiRating;
+    /// <summary>Mode couleur alternée: à chaque "recommencer", le joueur change de camp.</summary>
+    private readonly bool alternateColors;
 
     /// <summary>Constructeur complet sans paramètre de profondeur (gérée en interne dans le moteur).</summary>
-    public ChessGame(Player humanColor, TimeSpan? thinkingTime = null, List<string> openingLine = null, string? selectedOpeningName = null, int? aiRating = null)
+    public ChessGame(Player humanColor, TimeSpan? thinkingTime = null, List<string> openingLine = null, string? selectedOpeningName = null, int? aiRating = null, bool alternateColors = false)
     {
         this.humanColor = humanColor;
         if (thinkingTime.HasValue) this.thinkingTime = thinkingTime.Value;
@@ -124,6 +116,7 @@ public partial class ChessGame : ContentPage
         this.useOpeningBook = openingLine != null && openingLine.Count > 0;
         this.selectedOpeningForGame = selectedOpeningName;
         this.selectedAiRating = aiRating;
+        this.alternateColors = alternateColors;
         BaseInit();
         aiPlays = (humanColor == Player.White) ? Player.Black : Player.White;
         if (aiPlays == Player.White)
@@ -406,7 +399,7 @@ public partial class ChessGame : ContentPage
 
         if (vibrationEnabled && vsAi && gameState.CurrentPlayer != aiPlays)
         {
-            try { Vibration.Default.Vibrate(TimeSpan.FromMilliseconds(40)); } catch { }
+            try { Vibration.Default.Vibrate(TimeSpan.FromMilliseconds(15)); } catch { }
         }
 
         if (gameState.IsGameOver())
@@ -538,6 +531,15 @@ public partial class ChessGame : ContentPage
         }
     }
 
+    /// <summary>Redessine le plateau avec le jeu de pièces courant (après changement dans Settings).</summary>
+    public void RefreshPieces()
+    {
+        if (history.Count > 0 && viewPly >= 0 && viewPly < history.Count)
+            DrawBoard(history[viewPly].Board);
+        else if (gameState != null)
+            DrawBoard(gameState.Board);
+    }
+
     /// <summary>Reconstruit l'affichage plateau selon viewPly.</summary>
     private void ApplyViewPly()
     {
@@ -615,14 +617,12 @@ public partial class ChessGame : ContentPage
             long generatedMovesTotal = 0, nodesVisited = 0, leafEvaluations = 0;
             await Task.Run(() =>
             {
-                var rootPlayer = gameState.CurrentPlayer;
                 // Appel sans profondeur explicite: le moteur décide jusqu'où aller dans le temps imparti
                 bestMove = engine.FindBestMove(
                     gameState,
                     timeMs: (int)thinkingTime.TotalMilliseconds,
                     onEvaluated: (move, score) => evaluatedList.Add((move, score)),
-                    onStats: (generated, nodes, leafs) => { generatedMovesTotal = generated; nodesVisited = nodes; leafEvaluations = leafs; },
-                    onEvalUpdate: evaluationCp => MainThread.BeginInvokeOnMainThread(() => UpdateEvalBarFromScore(evaluationCp, rootPlayer))
+                    onStats: (generated, nodes, leafs) => { generatedMovesTotal = generated; nodesVisited = nodes; leafEvaluations = leafs; }
                 );
             });
 
@@ -671,16 +671,10 @@ public partial class ChessGame : ContentPage
 //#endif
 
 
-            if (bestMove != null)
+            // Ne pas jouer le coup IA si la partie vient de se terminer (ex: abandon pendant la réflexion).
+            if (bestMove != null && !gameState.IsGameOver())
             {
                 HandleMove(bestMove);
-            }
-
-            if (evaluatedList.Count > 0)
-            {
-                var finalScore = evaluatedList.FirstOrDefault(e => e.move == bestMove).score;
-                var previousPlayer = gameState.CurrentPlayer == Player.White ? Player.Black : Player.White; // joueur racine avant makeMove
-                MainThread.BeginInvokeOnMainThread(() => UpdateEvalBarFromScore(finalScore, previousPlayer));
             }
 
 #if DEBUG
@@ -751,23 +745,81 @@ public partial class ChessGame : ContentPage
         vibrationEnabled = enabled;
     }
 
-    /// <summary>Affiche ou masque la barre d'évaluation.</summary>
-    public void SetEvalBarVisible(bool visible)
+    /// <summary>Abandon: ouvre une fenêtre de confirmation au même design que le menu de promotion.</summary>
+    private void OnResignClicked(object sender, EventArgs e)
     {
-        EvalBarContainer.IsVisible = visible;
-    }
+        if (gameState.IsGameOver()) return;
+        if (MenuContainer.Content != null) return; // un overlay est déjà affiché (promotion/confirmation)
 
-    /// <summary>Mise à jour de la barre d'évaluation (Score centipion -> ratio visuel White/Black).</summary>
-    private void UpdateEvalBarFromScore(int scoreCp, Player perspective)
-    {
-        int whitePovCp = (perspective == Player.White) ? scoreCp : -scoreCp;
-        double norm = Math.Clamp((whitePovCp + 600.0) / 1200.0, 0, 1);
+        var title = new Label
+        {
+            Text = "RESIGN?",
+            FontSize = 24,
+            TextColor = Colors.White,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
 
-        EvalBarGrid.ColumnDefinitions.Clear();
-        EvalBarGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(norm, GridUnitType.Star) });
-        EvalBarGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - norm, GridUnitType.Star) });
+        var cancelBtn = new Button
+        {
+            Text = "Cancel",
+            BackgroundColor = Color.FromArgb("#1E1E1E"),
+            TextColor = Color.FromArgb("#AAAAAA"),
+            FontSize = 14,
+            CornerRadius = 12,
+            HeightRequest = 44
+        };
+        var resignBtn = new Button
+        {
+            Text = "Resign",
+            BackgroundColor = Color.FromArgb("#EF3B3B"),
+            TextColor = Colors.White,
+            FontSize = 14,
+            FontAttributes = FontAttributes.Bold,
+            CornerRadius = 12,
+            HeightRequest = 44
+        };
 
-        EvalLabel.Text = (whitePovCp / 100.0).ToString("0.00");
+        var buttons = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }
+        };
+        buttons.Add(cancelBtn, 0, 0);
+        buttons.Add(resignBtn, 1, 0);
+
+        var layout = new Grid
+        {
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) }
+        };
+        layout.Add(title, 0, 0);
+        layout.Add(buttons, 0, 1);
+
+        var frame = new Frame
+        {
+            WidthRequest = 275,
+            HeightRequest = 125,
+            BackgroundColor = Color.FromArgb("#101010"),
+            CornerRadius = 10,
+            Padding = 10,
+            HasShadow = true,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            Content = layout
+        };
+
+        cancelBtn.Clicked += (_, _) => MenuContainer.Content = null;
+        resignBtn.Clicked += (_, _) =>
+        {
+            MenuContainer.Content = null;
+            if (gameState.IsGameOver()) return;
+            gameState.Resign(humanColor);
+            DisableInput();
+            ShowGameOver();
+        };
+
+        MenuContainer.Content = frame;
     }
 
     /// <summary>Tente de retourner un coup issu du livre d'ouverture à partir de la ligne fournie.</summary>
@@ -804,6 +856,9 @@ public partial class ChessGame : ContentPage
     private void OnRestartClicked(object sender, EventArgs e)
     {
         GameOverBanner.IsVisible = false;
+        // Restaure le bouton Abandonner à la place du bouton Restart.
+        RestartBtn.IsVisible = false;
+        ResignBtn.IsVisible = true;
         RestartGame();
     }
 
@@ -813,6 +868,9 @@ public partial class ChessGame : ContentPage
         WinnerText.Text = GetWinnerText(gameState.Result.Winner);
         ReasonText.Text = GetReasonText(gameState.Result.Reason, gameState.CurrentPlayer);
         GameOverBanner.IsVisible = true;
+        // Le bouton Restart remplace le bouton Abandonner (haut-droite).
+        ResignBtn.IsVisible = false;
+        RestartBtn.IsVisible = true;
         _ = UpdateAchievementsIfAnyAsync();
     }
 
@@ -852,6 +910,13 @@ public partial class ChessGame : ContentPage
         HideHighlights();
         ClearLastMoveHighlight();
         moveCache.Clear();
+
+        // Réactive l'interaction (une partie précédente terminée par abandon avait désactivé le plateau).
+        EnableInput();
+
+        // Mode alterné: on change de camp à chaque nouvelle partie.
+        if (alternateColors)
+            humanColor = humanColor == Player.White ? Player.Black : Player.White;
 
         gameState = new GameState(Player.White, Board.Initial());
         history.Clear();
@@ -899,6 +964,7 @@ public partial class ChessGame : ContentPage
             EndReason.FiftyMoveRule => "FIFTY-MOVE RULE",
             EndReason.InsufficientMaterial => "INSUFFICIENT MATERIAL",
             EndReason.ThreefoldRepetition => "THREEFOLD REPETITION",
+            EndReason.Resignation => "RESIGNATION",
             _ => string.Empty
         };
     }
@@ -1012,6 +1078,12 @@ public partial class ChessGame : ContentPage
     }
 
     /// <summary>Inverse l'orientation du plateau et réapplique les surlignages pertinents.</summary>
+    /// <summary>Retour : revient à la page précédente (même comportement que la page Openings).</summary>
+    private async void OnBackClicked(object sender, EventArgs e)
+    {
+        await Navigation.PopAsync();
+    }
+
     private void OnFlipBoardClicked(object sender, EventArgs e)
     {
         isFlipped = !isFlipped;
@@ -1022,20 +1094,6 @@ public partial class ChessGame : ContentPage
         {
             HighlightLastMove(lastMoveFrom, lastMoveTo);
         }
-    }
-
-    private async void OnShareLogsClicked(object sender, EventArgs e)
-    {
-#if DEBUG
-        try
-        {
-            await DebugLogShareService.ShareAsync();
-        }
-        catch
-        {
-            // debug-only : silencieux
-        }
-#endif
     }
 
 }

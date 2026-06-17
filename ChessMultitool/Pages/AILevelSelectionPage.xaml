@@ -46,7 +46,7 @@
                         <TapGestureRecognizer Tapped="OnWhiteClicked" />
                     </Border.GestureRecognizers>
                     <VerticalStackLayout Spacing="8">
-                        <Image Source="kingw.png" HeightRequest="46" Aspect="AspectFit" />
+                        <Image x:Name="WhiteKingImg" HeightRequest="46" Aspect="AspectFit" />
                         <Label Text="White"
                                FontSize="13"
                                FontAttributes="Bold"
@@ -67,8 +67,8 @@
                     </Border.GestureRecognizers>
                     <VerticalStackLayout Spacing="8">
                         <HorizontalStackLayout HorizontalOptions="Center" Spacing="-10">
-                            <Image Source="kingw.png" HeightRequest="46" Aspect="AspectFit" />
-                            <Image Source="kingb.png" HeightRequest="46" Aspect="AspectFit" />
+                            <Image x:Name="AltWhiteKingImg" HeightRequest="46" Aspect="AspectFit" />
+                            <Image x:Name="AltBlackKingImg" HeightRequest="46" Aspect="AspectFit" />
                         </HorizontalStackLayout>
                         <Label Text="Alternate"
                                FontSize="13"
@@ -89,7 +89,7 @@
                         <TapGestureRecognizer Tapped="OnBlackClicked" />
                     </Border.GestureRecognizers>
                     <VerticalStackLayout Spacing="8">
-                        <Image Source="kingb.png" HeightRequest="46" Aspect="AspectFit" />
+                        <Image x:Name="BlackKingImg" HeightRequest="46" Aspect="AspectFit" />
                         <Label Text="Black"
                                FontSize="13"
                                FontAttributes="Bold"

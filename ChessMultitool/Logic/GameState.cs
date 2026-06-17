@@ -152,6 +152,12 @@ public class GameState
         return Result != null;
     }
 
+    /// <summary>Abandon: le joueur indiqué abandonne, son adversaire gagne et la partie se termine.</summary>
+    public void Resign(Player player)
+    {
+        Result = new Result(player.Opponent(), EndReason.Resignation);
+    }
+
     private bool FiftyMoveRule()
     {
         int fullMoves = noCaptureOrPawnMoves / 2;

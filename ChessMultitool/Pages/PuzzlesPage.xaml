@@ -8,19 +8,29 @@
     Shell.NavBarIsVisible="False"
     Title="Puzzles">
 
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="0">
 
-        <!-- ── Header ── -->
-        <Grid Grid.Row="0" Padding="20,52,20,12" ColumnDefinitions="*,Auto,*">
+        <!-- ── Title ── -->
+        <Label Grid.Row="0"
+               Text="PUZZLES"
+               FontSize="13"
+               FontAttributes="Bold"
+               CharacterSpacing="3"
+               TextColor="#555555"
+               HorizontalTextAlignment="Center"
+               Padding="20,52,20,4" />
 
+        <!-- ── Info row (turn / rating / analysis) — même taille et disposition que les boutons du bas ── -->
+        <Grid Grid.Row="1" Padding="16,8,16,8" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+
+            <!-- Turn indicator -->
             <Border Grid.Column="0"
                     BackgroundColor="#1E1E1E"
                     StrokeThickness="0"
-                    StrokeShape="RoundRectangle 20"
-                    Padding="13,8"
-                    HorizontalOptions="Start"
-                    VerticalOptions="Center">
-                <HorizontalStackLayout Spacing="7" VerticalOptions="Center">
+                    StrokeShape="RoundRectangle 12"
+                    HeightRequest="48"
+                    Padding="0">
+                <HorizontalStackLayout Spacing="7" HorizontalOptions="Center" VerticalOptions="Center">
                     <BoxView x:Name="SideDot"
                              WidthRequest="9" HeightRequest="9"
                              CornerRadius="4.5"
@@ -35,47 +45,37 @@
                 </HorizontalStackLayout>
             </Border>
 
-            <Label Grid.Column="1"
-                   Text="PUZZLES"
-                   FontSize="13"
-                   FontAttributes="Bold"
-                   CharacterSpacing="3"
-                   TextColor="#555555"
-                   HorizontalTextAlignment="Center"
-                   VerticalTextAlignment="Center" />
+            <!-- Rating / elo -->
+            <Border Grid.Column="1"
+                    BackgroundColor="#1E1E1E"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 12"
+                    HeightRequest="48"
+                    Padding="0">
+                <HorizontalStackLayout Spacing="5" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Label Text="★" FontSize="13" TextColor="#C8963E" VerticalTextAlignment="Center" />
+                    <Label x:Name="RatingLabel" Text="—" FontSize="14" FontAttributes="Bold"
+                           TextColor="#CCCCCC" VerticalTextAlignment="Center" />
+                </HorizontalStackLayout>
+            </Border>
 
-            <HorizontalStackLayout Grid.Column="2"
-                                   Spacing="8"
-                                   HorizontalOptions="End"
-                                   VerticalOptions="Center">
-                <Border BackgroundColor="#1E1E1E"
-                        StrokeThickness="0"
-                        StrokeShape="RoundRectangle 20"
-                        Padding="13,8"
-                        VerticalOptions="Center">
-                    <HorizontalStackLayout Spacing="5" VerticalOptions="Center">
-                        <Label Text="★" FontSize="13" TextColor="#C8963E" VerticalTextAlignment="Center" />
-                        <Label x:Name="RatingLabel" Text="—" FontSize="14" FontAttributes="Bold"
-                               TextColor="#CCCCCC" VerticalTextAlignment="Center" />
-                    </HorizontalStackLayout>
-                </Border>
-
-                <!-- Analysis board (free move, no AI) -->
-                <Border BackgroundColor="#1E1E1E"
-                        StrokeThickness="0"
-                        StrokeShape="RoundRectangle 20"
-                        Padding="11,8"
-                        VerticalOptions="Center">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnAnalysisClicked" />
-                    </Border.GestureRecognizers>
-                    <Label Text="🔍" FontSize="14" TextColor="#C8963E" VerticalTextAlignment="Center" />
-                </Border>
-            </HorizontalStackLayout>
+            <!-- Analysis board (free move, no AI) -->
+            <Border Grid.Column="2"
+                    BackgroundColor="#1E1E1E"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 12"
+                    HeightRequest="48"
+                    Padding="0">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnAnalysisClicked" />
+                </Border.GestureRecognizers>
+                <Label Text="🔍" FontSize="18" TextColor="#C8963E"
+                       HorizontalOptions="Center" VerticalOptions="Center" />
+            </Border>
         </Grid>
 
         <!-- ── Board area ── -->
-        <Grid Grid.Row="1" VerticalOptions="Center" HorizontalOptions="Fill" Padding="12,0">
+        <Grid Grid.Row="2" VerticalOptions="Center" HorizontalOptions="Fill" Padding="12,0">
             <Border BackgroundColor="#0A0A0A" StrokeThickness="0" StrokeShape="RoundRectangle 8" Padding="0">
                 <Grid x:Name="BoardGrid" HorizontalOptions="Fill" HeightRequest="360">
                     <Image Source="{DynamicResource BoardImageSource}" Aspect="Fill"
@@ -87,7 +87,7 @@
                     <Grid x:Name="OverlayGrid" RowSpacing="0" ColumnSpacing="0"
                           BackgroundColor="Transparent" ZIndex="3" />
                     <Grid x:Name="PromotionContainer" IsVisible="False"
-                          BackgroundColor="#CC000000" ZIndex="4" RowSpacing="0" ColumnSpacing="0">
+                          BackgroundColor="Transparent" ZIndex="4" RowSpacing="0" ColumnSpacing="0">
                         <local:PromotionMenu x:Name="PromotionMenuView"
                                              HorizontalOptions="Center" VerticalOptions="Center" />
                     </Grid>
@@ -96,7 +96,7 @@
         </Grid>
 
         <!-- ── Bottom bar: always 3 fixed buttons, no layout shift ── -->
-        <Grid Grid.Row="2" Padding="16,14,16,20" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+        <Grid Grid.Row="3" Padding="16,14,16,20" ColumnDefinitions="*,*,*" ColumnSpacing="8">
 
             <!-- Prev move -->
             <Button x:Name="PrevMoveBtn" Grid.Column="0" Text="←" Clicked="OnPrevMoveClicked"
@@ -121,11 +121,10 @@
                         BackgroundColor="#EF3B3B" TextColor="White"
                         FontSize="22" CornerRadius="12" HeightRequest="48" Padding="0" />
 
-                <!-- Next puzzle (shown once solved) -->
-                <Button x:Name="NextBtn" Text="Next →" Clicked="OnNextPuzzle" IsVisible="False"
-                        BackgroundColor="#1C2B1C" TextColor="#6BCB77"
-                        BorderColor="#6BCB77" BorderWidth="1"
-                        FontSize="13" FontAttributes="Bold"
+                <!-- Next puzzle (shown once solved) — vert plein, double flèche, sans texte -->
+                <Button x:Name="NextBtn" Text="»" Clicked="OnNextPuzzle" IsVisible="False"
+                        BackgroundColor="#6BCB77" TextColor="#0E1A0E"
+                        FontSize="26" FontAttributes="Bold"
                         CornerRadius="12" HeightRequest="48" Padding="0" />
 
             </Grid>

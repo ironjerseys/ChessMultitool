@@ -184,16 +184,14 @@ public partial class AnalysisPage : ContentPage
     private void ShowPromotionMenu(Position from, Position to)
     {
         PromotionContainer.IsVisible = true;
-        PromotionMenuView = new PromotionMenu(state.CurrentPlayer);
-        PromotionContainer.Children.Clear();
-        PromotionContainer.Children.Add(new Border
+        // Même présentation que la page Game: le menu (carte) est centré, sans fond ni bordure supplémentaire.
+        PromotionMenuView = new PromotionMenu(state.CurrentPlayer)
         {
-            StrokeThickness = 1,
-            Stroke = Color.FromArgb("#333333"),
-            BackgroundColor = Color.FromArgb("#1E1E1E"),
-            Padding = 8,
-            Content = PromotionMenuView
-        });
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center
+        };
+        PromotionContainer.Children.Clear();
+        PromotionContainer.Children.Add(PromotionMenuView);
         PromotionMenuView.PieceSelected += type =>
         {
             PromotionContainer.IsVisible = false;

@@ -119,40 +119,44 @@
             </CollectionView.ItemTemplate>
         </CollectionView>
 
-        <!-- ── Pagination ── -->
-        <Grid Grid.Row="3" Padding="16,10,16,24" ColumnDefinitions="*,Auto,*" HeightRequest="64">
+        <!-- ── Pagination : précédent · page · suivant (même taille que Puzzles/Openings) ── -->
+        <Grid Grid.Row="3" Padding="16,10,16,24" ColumnDefinitions="*,*,*" ColumnSpacing="8">
             <Button x:Name="PrevPageBtn"
                     Grid.Column="0"
-                    Text="← Prev"
+                    Text="←"
                     Clicked="OnPrevPage"
                     BackgroundColor="#1E1E1E"
                     TextColor="#AAAAAA"
-                    FontSize="12"
+                    FontSize="20"
                     CornerRadius="12"
-                    HeightRequest="44"
-                    WidthRequest="80"
-                    HorizontalOptions="Start"
+                    HeightRequest="48"
                     Padding="0" />
 
-            <Label x:Name="PageLabel"
-                   Grid.Column="1"
-                   Text=""
-                   FontSize="12"
-                   TextColor="#555555"
-                   HorizontalTextAlignment="Center"
-                   VerticalTextAlignment="Center" />
+            <Border Grid.Column="1"
+                    BackgroundColor="#1E1E1E"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 12"
+                    HeightRequest="48"
+                    Padding="6,0">
+                <Label x:Name="PageLabel"
+                       Text=""
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       TextColor="#C8963E"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       HorizontalTextAlignment="Center" />
+            </Border>
 
             <Button x:Name="NextPageBtn"
                     Grid.Column="2"
-                    Text="Next →"
+                    Text="→"
                     Clicked="OnNextPage"
                     BackgroundColor="#1E1E1E"
                     TextColor="#AAAAAA"
-                    FontSize="12"
+                    FontSize="20"
                     CornerRadius="12"
-                    HeightRequest="44"
-                    WidthRequest="80"
-                    HorizontalOptions="End"
+                    HeightRequest="48"
                     Padding="0" />
         </Grid>
 

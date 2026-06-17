@@ -125,7 +125,7 @@ public partial class PuzzleListPage : ContentPage
         if (filteredIndices.Count == 0)
         {
             PuzzleList.ItemsSource = new List<PuzzleListItem>();
-            PageLabel.Text = "0 / 0";
+            PageLabel.Text = "0/0";
             PageCountLabel.Text = "0 puzzles";
             PrevPageBtn.IsEnabled = false;
             NextPageBtn.IsEnabled = false;
@@ -145,7 +145,7 @@ public partial class PuzzleListPage : ContentPage
 
         PuzzleList.ItemsSource = items;
 
-        PageLabel.Text = $"{currentPage + 1} / {totalPages}";
+        PageLabel.Text = $"{currentPage + 1}/{totalPages}";
         PageCountLabel.Text = $"{filteredIndices.Count} puzzles";
         PrevPageBtn.IsEnabled = currentPage > 0;
         NextPageBtn.IsEnabled = currentPage < totalPages - 1;

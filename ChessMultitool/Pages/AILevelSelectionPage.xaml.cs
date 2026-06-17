@@ -1,4 +1,5 @@
 ﻿using ChessLogic;
+using ChessMultitool.Logic;
 using Newtonsoft.Json;
 
 namespace ChessMultitool;
@@ -36,8 +37,20 @@ public partial class AILevelSelectionPage : ContentPage
     public AILevelSelectionPage()
     {
         InitializeComponent();
+        LoadColorImages();
         UpdateColorButtons();
         LoadOpenings();
+    }
+
+    /// <summary>Charge les images des rois (blanc/noir) selon le jeu de pièces sélectionné.</summary>
+    private void LoadColorImages()
+    {
+        var whiteKing = Images.GetImage(Player.White, PieceType.King);
+        var blackKing = Images.GetImage(Player.Black, PieceType.King);
+        WhiteKingImg.Source = whiteKing;
+        BlackKingImg.Source = blackKing;
+        AltWhiteKingImg.Source = whiteKing;
+        AltBlackKingImg.Source = blackKing;
     }
 
     /// <summary>Click sélection Blanc.</summary>
@@ -167,7 +180,8 @@ public partial class AILevelSelectionPage : ContentPage
         // IA rating indicatif (unique) si besoin pour achievements
         int aiRating = 600;
 
-        await Navigation.PushAsync(new ChessGame(ResolveHumanColor(), aiThinkingTime, chosenLine, selectedOpeningName, aiRating));
+        bool alternate = colorMode == ColorMode.Alternate;
+        await Navigation.PushAsync(new ChessGame(ResolveHumanColor(), aiThinkingTime, chosenLine, selectedOpeningName, aiRating, alternate));
     }
 
     /// <summary>Ouvre la page d'exploration des ouvertures.</summary>

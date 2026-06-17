@@ -118,8 +118,7 @@ public class MiniMaxEngine
         int depth = 8,
         int timeMs = 2000,
         Action<Move, int>? onEvaluated = null,
-        Action<long, long, long>? onStats = null,
-        Action<int>? onEvalUpdate = null)
+        Action<long, long, long>? onStats = null)
     {
         var sw = Stopwatch.StartNew();
 
@@ -216,9 +215,6 @@ public class MiniMaxEngine
         }
 
         onStats?.Invoke(generatedMovesTotal, nodesVisited, leafEvaluations);
-
-        if (bestSoFar != null)
-            onEvalUpdate?.Invoke(bestScoreSoFar);
 
         return bestSoFar ?? rootMoves[0];
     }
