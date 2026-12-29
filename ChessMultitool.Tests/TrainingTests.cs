@@ -10,6 +10,7 @@ public sealed class TrainingTests
     [InlineData("Caro-Kann-Defense-Advance-Variation-3...Bf5", "Caro-Kann Defense")]
     [InlineData("Queens-Pawn-Opening-Accelerated-London-System", "London System")]
     [InlineData("Semi-Slav-Defense", null)]
+    [InlineData("Alekhine-Defense", "Alekhine's Defense")]
     public void BySlug_FindsCourse(string slug, string? expected)
         => Assert.Equal(expected, OpeningCourses.BySlug(slug)?.Name);
 
@@ -65,6 +66,47 @@ public sealed class TrainingTests
         var rescan = TrainingPlanner.Build("Someone", games, mistakes);
         rescan.KeepProgressFrom(plan);
         Assert.Equal(new[] { true, false, false }, rescan.Steps.Select(s => s.Completed));
+    }
+
+    [Fact]
+    public void KeepProgress_IgnoresPlanFromAnotherSite()
+    {
+        var games = Repeat(5, "French-Defense", Player.Black, 0).ToList();
+        var chessCom = TrainingPlanner.Build("someone", games, new MistakeReport());
+        chessCom.Steps[0].Completed = true;
+        var lichess = TrainingPlanner.Build("someone", games, new MistakeReport());
+        lichess.Source = GameSource.Lichess;
+
+        lichess.KeepProgressFrom(chessCom);
+
+        Assert.DoesNotContain(lichess.Steps, s => s.Completed);
+    }
+
+    private const string LichessLoss = """
+        {"variant":"standard","speed":"blitz","lastMoveAt":1798555799593,"status":"outoftime","winner":"white",
+        "players":{"white":{"user":{"name":"Other","id":"other"},"rating":1900},"black":{"user":{"name":"SomeOne","id":"someone"},"rating":1832}},
+        "opening":{"eco":"D35","name":"Queen's Gambit Declined: Exchange Variation"},"moves":"d4 d5 c4 e6"}
+        """;
+
+    [Fact]
+    public void Lichess_ParsesGameFromPlayerSide()
+    {
+        var game = LichessGames.Parse(LichessLoss, "someone")!;
+
+        Assert.Equal((Player.Black, 0.0, true, false, 1832),
+            (game.Side, game.Points, game.LostOnTime, game.IsBullet, game.Rating));
+        Assert.Equal("Queen's Gambit Declined", OpeningCourses.BySlug(game.OpeningSlug)!.Name);
+        Assert.Equal(new[] { "d4", "d5", "c4", "e6" }, game.Moves);
+    }
+
+    [Fact]
+    public void Lichess_HandlesDrawsAnonymousOpponentsAndVariants()
+    {
+        const string draw = """{"variant":"standard","speed":"rapid","lastMoveAt":1,"status":"draw","players":{"white":{"user":{"name":"me"}},"black":{"aiLevel":3}},"moves":"e4 e5"}""";
+
+        Assert.Equal(0.5, LichessGames.Parse(draw, "Me")!.Points);
+        Assert.Null(LichessGames.Parse(draw.Replace("standard", "atomic"), "me"));
+        Assert.Null(LichessGames.Parse(draw, "stranger"));
     }
 
     [Fact]

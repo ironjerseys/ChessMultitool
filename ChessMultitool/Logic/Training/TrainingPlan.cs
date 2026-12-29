@@ -1,5 +1,8 @@
 namespace ChessLogic.Training;
 
+/// <summary>Site d'où viennent les parties.</summary>
+public enum GameSource { ChessCom, Lichess }
+
 public enum StepKind { Opening, Tactics, Endgame }
 
 /// <summary>Une étape du chemin d'entraînement.</summary>
@@ -24,6 +27,7 @@ public sealed class Weakness
 /// <summary>Résultat d'un scan : constats et chemin à suivre. Sérialisé tel quel.</summary>
 public sealed class TrainingPlan
 {
+    public GameSource Source { get; set; }
     public string Username { get; set; } = "";
     public int Rating { get; set; }
     public int GamesScanned { get; set; }
@@ -38,7 +42,7 @@ public sealed class TrainingPlan
     /// <summary>Garde les étapes déjà validées si le même point ressort, sauf si le chemin précédent était fini.</summary>
     public void KeepProgressFrom(TrainingPlan? previous)
     {
-        if (previous == null || previous.IsFinished
+        if (previous == null || previous.IsFinished || previous.Source != Source
             || !string.Equals(previous.Username, Username, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var step in Steps)
             step.Completed = previous.Steps.Any(p => p.Completed && p.Kind == step.Kind

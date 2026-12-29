@@ -22,19 +22,45 @@ public partial class TrainingPage : ContentPage
     private TrainingPlan? plan;
     private CancellationTokenSource? scanCts;
     private bool opening;
+    private GameSource source;
 
     public TrainingPage() : this(null) { }
 
-    /// <param name="username">Si fourni et différent du dernier joueur scanné, lance son scan.</param>
+    /// <param name="username">Joueur chess.com ; s'il diffère du dernier joueur scanné, lance son scan.</param>
     public TrainingPage(string? username)
     {
         InitializeComponent();
         plan = TrainingService.Load();
         bool newPlayer = !string.IsNullOrWhiteSpace(username)
-            && !string.Equals(username, plan?.Username, StringComparison.OrdinalIgnoreCase);
+            && !(plan?.Source == GameSource.ChessCom
+                && string.Equals(username, plan.Username, StringComparison.OrdinalIgnoreCase));
+        SelectSource(newPlayer ? GameSource.ChessCom : plan?.Source ?? GameSource.ChessCom);
         UsernameEntry.Text = newPlayer ? username : plan?.Username ?? "";
         if (newPlayer) Loaded += OnLoadedScan;
     }
+
+    private void OnChessComClicked(object sender, EventArgs e) => SelectSource(GameSource.ChessCom);
+
+    private void OnLichessClicked(object sender, EventArgs e) => SelectSource(GameSource.Lichess);
+
+    private void SelectSource(GameSource selected)
+    {
+        source = selected;
+        Style(ChessComBtn, GameSource.ChessCom);
+        Style(LichessBtn, GameSource.Lichess);
+
+        void Style(Button button, GameSource value)
+        {
+            bool active = value == source;
+            button.BackgroundColor = LockedFill;
+            button.TextColor = active ? Gold : Color.FromArgb("#AAAAAA");
+            button.BorderColor = active ? Gold : Colors.Transparent;
+            button.BorderWidth = active ? 1 : 0;
+            SemanticProperties.SetDescription(button, active ? $"{button.Text}, selected" : button.Text);
+        }
+    }
+
+    private static string SiteName(GameSource site) => site == GameSource.Lichess ? "Lichess" : "Chess.com";
 
     private void OnLoadedScan(object? sender, EventArgs e)
     {
@@ -60,13 +86,14 @@ public partial class TrainingPage : ContentPage
         if (scanCts != null) return;
         if (username.Length == 0)
         {
-            StatusLabel.Text = "Enter your chess.com username first.";
+            StatusLabel.Text = $"Enter your {SiteName(source)} username first.";
             return;
         }
 
         using var cts = new CancellationTokenSource();
         scanCts = cts;
-        ScanBtn.IsEnabled = UsernameEntry.IsEnabled = false;
+        var site = source;
+        SetScanInputsEnabled(false);
         PlanContainer.IsVisible = false;
         ScanProgress.Progress = 0;
         ScanProgress.IsVisible = true;
@@ -78,24 +105,27 @@ public partial class TrainingPage : ContentPage
                 ScanProgress.Progress = value;
                 if (scanCts != null) StatusLabel.Text = "Looking for your mistakes…";
             });
-            plan = await TrainingService.ScanAsync(username, progress, cts.Token);
+            plan = await TrainingService.ScanAsync(site, username, progress, cts.Token);
             scanCts = null;
-            StatusLabel.Text = $"Based on {plan.Username}'s last {plan.GamesScanned} games.";
+            StatusLabel.Text = $"Based on {plan.Username}'s last {plan.GamesScanned} games on {SiteName(site)}.";
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (InvalidOperationException ex) { StatusLabel.Text = ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            StatusLabel.Text = "chess.com can't be reached. Check your connection and try again.";
+            StatusLabel.Text = $"{SiteName(site)} can't be reached. Check your connection and try again.";
         }
         finally
         {
             scanCts = null;
             ScanProgress.IsVisible = false;
-            ScanBtn.IsEnabled = UsernameEntry.IsEnabled = true;
+            SetScanInputsEnabled(true);
             ShowPlan();
         }
     }
+
+    private void SetScanInputsEnabled(bool enabled)
+        => ScanBtn.IsEnabled = UsernameEntry.IsEnabled = ChessComBtn.IsEnabled = LichessBtn.IsEnabled = enabled;
 
     private void ShowPlan()
     {
@@ -110,7 +140,7 @@ public partial class TrainingPage : ContentPage
         int done = plan.Steps.Count(s => s.Completed);
         PathStatusLabel.Text = plan.IsFinished
             ? "Path complete! Play a few games, then rescan to get a new one."
-            : $"{plan.Username}: {done} of {plan.Steps.Count} steps completed.";
+            : $"{plan.Username} ({SiteName(plan.Source)}): {done} of {plan.Steps.Count} steps completed.";
         DrawPath(plan);
     }
 

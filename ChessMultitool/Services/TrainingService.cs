@@ -21,9 +21,11 @@ public static class TrainingService
 
     public static void Save(TrainingPlan plan) => Preferences.Set(PlanKey, JsonConvert.SerializeObject(plan));
 
-    public static async Task<TrainingPlan> ScanAsync(string username, IProgress<double> progress, CancellationToken ct)
+    public static async Task<TrainingPlan> ScanAsync(GameSource source, string username, IProgress<double> progress, CancellationToken ct)
     {
-        var games = await ChessComService.GetRecentGamesAsync(username, GamesToScan, ct);
+        var games = source == GameSource.Lichess
+            ? await LichessService.GetRecentGamesAsync(username, GamesToScan, ct)
+            : await ChessComService.GetRecentGamesAsync(username, GamesToScan, ct);
         if (games.Count == 0)
             throw new InvalidOperationException("No recent games found for this player.");
 
@@ -32,6 +34,7 @@ public static class TrainingService
         var mistakes = await Task.Run(() => new GameAnalyzer().Analyze(toAnalyze, AnalysisBudget, progress, ct), ct);
 
         var plan = TrainingPlanner.Build(username, games, mistakes);
+        plan.Source = source;
         plan.KeepProgressFrom(Load());
         Save(plan);
         return plan;

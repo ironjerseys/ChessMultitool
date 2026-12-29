@@ -42,7 +42,7 @@
                            FontSize="18"
                            FontAttributes="Bold"
                            TextColor="#EEEEEE" />
-                    <Label Text="Scan your chess.com games and work on your weak points, step by step."
+                    <Label Text="Scan your Chess.com or Lichess games and work on your weak points, step by step."
                            FontSize="12"
                            TextColor="#AAAAAA" />
                 </VerticalStackLayout>
