@@ -59,12 +59,18 @@ public partial class StatsPage : ContentPage
 
 
 
+    /// <summary>Ouvre les axes d'amélioration et le chemin d'entraînement du joueur affiché.</summary>
+    private async void OnTrainingClicked(object sender, EventArgs e)
+    {
+        await Navigation.PushAsync(new TrainingPage(UsernameEntry.Text?.Trim()));
+    }
+
     //====================
     // 1) APPEL API
     //====================
     private async Task<string> GetGamesFromChessComAsync(string username)
     {
-        using var client = new HttpClient();
+        using var client = Services.ChessComService.CreateClient();
 
         DateTime now = DateTime.UtcNow;
         int year = now.Year;

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentPage
+    x:Class="ChessMultitool.TrainingPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    BackgroundColor="#111111"
+    Shell.NavBarIsVisible="False"
+    Shell.TabBarIsVisible="False"
+    Title="Training">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20,44,20,40" Spacing="0" MaximumWidthRequest="560">
+
+            <Grid ColumnDefinitions="48,*,48" Margin="0,0,0,20">
+                <Button Text="←" Clicked="OnBackClicked"
+                        SemanticProperties.Description="Back"
+                        BackgroundColor="#1E1E1E" TextColor="#AAAAAA"
+                        FontSize="20" CornerRadius="12" HeightRequest="48" Padding="0" />
+                <Label Grid.Column="1" Text="Training path"
+                       FontSize="20" FontAttributes="Bold" TextColor="#EEEEEE"
+                       HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+            </Grid>
+
+            <!-- ── Scan ── -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Border BackgroundColor="#1A1A1A" StrokeThickness="0"
+                        StrokeShape="RoundRectangle 12" Padding="14,2">
+                    <Entry x:Name="UsernameEntry"
+                           Placeholder="chess.com username"
+                           PlaceholderColor="#777777" TextColor="#EEEEEE" FontSize="15"
+                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                           ReturnType="Go" Completed="OnScanClicked" />
+                </Border>
+                <Button x:Name="ScanBtn" Grid.Column="1" Text="Scan" Clicked="OnScanClicked"
+                        BackgroundColor="#C8963E" TextColor="#111111"
+                        FontSize="15" FontAttributes="Bold"
+                        CornerRadius="12" HeightRequest="48" Padding="22,0" />
+            </Grid>
+            <ProgressBar x:Name="ScanProgress" IsVisible="False" ProgressColor="#C8963E" Margin="0,14,0,0" />
+            <Label x:Name="StatusLabel" FontSize="13" TextColor="#999999" Margin="0,12,0,0"
+                   Text="Your recent games are scanned to find what costs you the most points." />
+
+            <VerticalStackLayout x:Name="PlanContainer" IsVisible="False">
+
+                <!-- ── Axes d'amélioration ── -->
+                <Label Text="What to improve" FontSize="17" FontAttributes="Bold"
+                       TextColor="#EEEEEE" Margin="0,28,0,12" />
+                <VerticalStackLayout x:Name="WeaknessList" Spacing="8" />
+
+                <!-- ── Chemin ── -->
+                <Label Text="Your path" FontSize="17" FontAttributes="Bold"
+                       TextColor="#EEEEEE" Margin="0,32,0,4" />
+                <Label x:Name="PathStatusLabel" FontSize="13" TextColor="#999999" Margin="0,0,0,24" />
+                <VerticalStackLayout x:Name="PathContainer" Spacing="0" />
+            </VerticalStackLayout>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

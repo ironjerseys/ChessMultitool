@@ -55,6 +55,14 @@
                            FontAttributes="Bold"
                            HorizontalTextAlignment="Center" />
 
+                    <!-- Axes d'amélioration -->
+                    <Button Text="See what to improve"
+                            Clicked="OnTrainingClicked"
+                            FontSize="16"
+                            BackgroundColor="#C8963E"
+                            TextColor="#111111"
+                            HorizontalOptions="FillAndExpand" />
+
                     <!-- Ratings sur une ligne -->
                     <Label Text="Ratings" FontAttributes="Bold" FontSize="22" HorizontalOptions="Center" />
                     <HorizontalStackLayout HorizontalOptions="Center" Spacing="40">

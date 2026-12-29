@@ -7,6 +7,11 @@ public partial class ToolsPage : ContentPage
         InitializeComponent();
     }
 
+    private async void OnOpenTrainingClicked(object sender, EventArgs e)
+    {
+        await Navigation.PushAsync(new TrainingPage());
+    }
+
     private async void OnOpenOpeningsClicked(object sender, EventArgs e)
     {
         await Navigation.PushAsync(new OpeningsPage());

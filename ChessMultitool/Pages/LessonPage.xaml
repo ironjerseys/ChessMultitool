@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentPage
+    x:Class="ChessMultitool.LessonPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:ChessMultitool"
+    BackgroundColor="#111111"
+    Shell.NavBarIsVisible="False"
+    Shell.TabBarIsVisible="False"
+    Title="Lesson">
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="0,44,0,20" MaximumWidthRequest="560">
+
+        <!-- ── Progression ── -->
+        <Grid ColumnDefinitions="48,*,48" ColumnSpacing="14" Padding="16,0">
+            <Button Text="✕" Clicked="OnCloseClicked"
+                    SemanticProperties.Description="Leave the lesson"
+                    BackgroundColor="#1E1E1E" TextColor="#AAAAAA"
+                    FontSize="18" CornerRadius="12" HeightRequest="48" Padding="0" />
+            <ProgressBar x:Name="LessonProgress" Grid.Column="1" ProgressColor="#6BCB77" VerticalOptions="Center" />
+            <Label x:Name="CountLabel" Grid.Column="2" FontSize="14" FontAttributes="Bold" TextColor="#AAAAAA"
+                   HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+        </Grid>
+
+        <VerticalStackLayout Grid.Row="1" Padding="16,18,16,8" Spacing="2">
+            <Label x:Name="TitleLabel" FontSize="20" FontAttributes="Bold" TextColor="#EEEEEE"
+                   HorizontalTextAlignment="Center" />
+            <Label x:Name="TurnLabel" FontSize="13" TextColor="#999999" HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+
+        <Grid Grid.Row="2" Padding="12,0" VerticalOptions="Center">
+            <local:BoardView x:Name="BoardArea" />
+        </Grid>
+
+        <!-- Hauteur fixe : le plateau ne bouge pas quand le message change -->
+        <Label x:Name="FeedbackLabel" Grid.Row="3" FontSize="15" HeightRequest="48" Margin="20,8"
+               HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+
+        <Grid Grid.Row="4" Padding="16,0">
+            <Button x:Name="HintBtn" Text="Hint" Clicked="OnHintClicked"
+                    BackgroundColor="#1E1E1E" TextColor="#C8963E"
+                    FontSize="16" CornerRadius="12" HeightRequest="52" />
+            <Button x:Name="ContinueBtn" Text="Continue" Clicked="OnContinueClicked" IsVisible="False"
+                    BackgroundColor="#6BCB77" TextColor="#0E1A0E"
+                    FontSize="16" FontAttributes="Bold" CornerRadius="12" HeightRequest="52" />
+        </Grid>
+    </Grid>
+</ContentPage>

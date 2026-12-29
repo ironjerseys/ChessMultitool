@@ -7,6 +7,7 @@ public class PawnPromotion : Move
     public override Position ToPos { get; }
 
     private readonly PieceType newType;
+    public PieceType NewType => newType;
 
     public PawnPromotion(Position from, Position to, PieceType newType)
     {
