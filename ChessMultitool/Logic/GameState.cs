@@ -147,6 +147,13 @@ public class GameState
         }
     }
 
+    /// <summary>Demi-coups joués depuis la dernière prise ou le dernier coup de pion.</summary>
+    public int HalfMoveClock => noCaptureOrPawnMoves;
+
+    /// <summary>Positions (format StateString) déjà apparues au moins deux fois : y revenir donne la nulle.</summary>
+    public IEnumerable<string> RepeatedPositions()
+        => stateHistory.Where(entry => entry.Value >= 2).Select(entry => entry.Key);
+
     public bool IsGameOver()
     {
         return Result != null;

@@ -20,8 +20,8 @@ public partial class AILevelSelectionPage : ContentPage
     /// <summary>Clé de préférence: dernière couleur jouée en mode alterné ("white"/"black").</summary>
     private const string LastAlternateColorKey = "pref_alternate_last_color";
 
-    /// <summary>Temps de réflexion fixe de l'IA pour chaque coup (détermine la difficulté).</summary>
-    private TimeSpan aiThinkingTime = TimeSpan.FromSeconds(2);
+    /// <summary>Temps de réflexion maximum de l'IA pour chaque coup (détermine la difficulté).</summary>
+    private TimeSpan aiThinkingTime = TimeSpan.FromSeconds(1);
 
     /// <summary>Données des ouvertures: ouverture -> variation -> liste de coups normalisés.</summary>
     private Dictionary<string, Dictionary<string, List<string>>> openings;

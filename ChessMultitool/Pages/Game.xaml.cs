@@ -50,7 +50,12 @@ public partial class ChessGame : ContentPage
     private bool isFlipped = false; // orientation UI
 
     /// <summary>Temps maximum de réflexion de l'IA (détermine la difficulté).</summary>
-    private TimeSpan thinkingTime = TimeSpan.FromSeconds(2);
+    private TimeSpan thinkingTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>Moteur conservé toute la partie: sa mémoire des positions accélère les coups suivants.</summary>
+    private readonly MiniMaxEngine engine = new();
+    /// <summary>Annulation de la réflexion en cours (null si l'IA ne réfléchit pas).</summary>
+    private CancellationTokenSource? thinkingCts;
 
     /// <summary>Activation vibration sur les coups humains.</summary>
     private bool vibrationEnabled = true;
@@ -586,6 +591,8 @@ public partial class ChessGame : ContentPage
     /// <summary>Détermine et joue le coup de l'IA (livre d'ouverture ou moteur), puis journalisation en Debug.</summary>
     private async Task PlayAiMoveAsync()
     {
+        var cts = new CancellationTokenSource();
+        thinkingCts = cts;
         try
         {
             isThinking = true;
@@ -611,7 +618,7 @@ public partial class ChessGame : ContentPage
             }
             }
 
-            var engine = new MiniMaxEngine();
+            var searchedState = gameState;
             var evaluatedList = new List<(Move move, int score)>();
             Move? bestMove = null;
             long generatedMovesTotal = 0, nodesVisited = 0, leafEvaluations = 0;
@@ -619,10 +626,11 @@ public partial class ChessGame : ContentPage
             {
                 // Appel sans profondeur explicite: le moteur décide jusqu'où aller dans le temps imparti
                 bestMove = engine.FindBestMove(
-                    gameState,
+                    searchedState,
                     timeMs: (int)thinkingTime.TotalMilliseconds,
                     onEvaluated: (move, score) => evaluatedList.Add((move, score)),
-                    onStats: (generated, nodes, leafs) => { generatedMovesTotal = generated; nodesVisited = nodes; leafEvaluations = leafs; }
+                    onStats: (generated, nodes, leafs) => { generatedMovesTotal = generated; nodesVisited = nodes; leafEvaluations = leafs; },
+                    cancellationToken: cts.Token
                 );
             });
 
@@ -671,7 +679,9 @@ public partial class ChessGame : ContentPage
 //#endif
 
 
-            // Ne pas jouer le coup IA si la partie vient de se terminer (ex: abandon pendant la réflexion).
+            // Abandon ou nouvelle partie pendant la réflexion: ce coup ne concerne plus la partie affichée.
+            if (cts.IsCancellationRequested) return;
+
             if (bestMove != null && !gameState.IsGameOver())
             {
                 HandleMove(bestMove);
@@ -683,9 +693,21 @@ public partial class ChessGame : ContentPage
         }
         finally
         {
-            EnableInput();
-            isThinking = false;
+            if (thinkingCts == cts)
+            {
+                thinkingCts = null;
+                EnableInput();
+                isThinking = false;
+            }
         }
+    }
+
+    /// <summary>Interrompt la réflexion en cours; son résultat sera ignoré.</summary>
+    private void CancelThinking()
+    {
+        thinkingCts?.Cancel();
+        thinkingCts = null;
+        isThinking = false;
     }
 
     /// <summary>Convertit un Move en notation UCI (ex: e2e4).</summary>
@@ -814,6 +836,7 @@ public partial class ChessGame : ContentPage
         {
             MenuContainer.Content = null;
             if (gameState.IsGameOver()) return;
+            CancelThinking();
             gameState.Resign(humanColor);
             DisableInput();
             ShowGameOver();
@@ -906,6 +929,7 @@ public partial class ChessGame : ContentPage
     /// <summary>Réinitialise entièrement la partie (matériel, historique, orientation, livre d'ouverture).</summary>
     private void RestartGame()
     {
+        CancelThinking();
         selectedPos = null;
         HideHighlights();
         ClearLastMoveHighlight();
@@ -1081,6 +1105,7 @@ public partial class ChessGame : ContentPage
     /// <summary>Retour : revient à la page précédente (même comportement que la page Openings).</summary>
     private async void OnBackClicked(object sender, EventArgs e)
     {
+        CancelThinking();
         await Navigation.PopAsync();
     }
 

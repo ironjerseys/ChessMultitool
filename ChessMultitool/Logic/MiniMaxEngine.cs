@@ -1,616 +1,545 @@
 using System.Diagnostics;
+using ChessLogic.Engine;
 
 namespace ChessLogic;
 
-public class MiniMaxEngine
+/// <summary>
+/// Moteur d'échecs : negamax alpha-beta (PVS) à approfondissement itératif.
+/// La position est convertie une fois en <see cref="SearchBoard"/> (bitboards), puis
+/// la recherche n'alloue plus rien.
+/// Garder la même instance d'un coup à l'autre conserve la table de transposition.
+/// Une instance ne traite qu'une recherche à la fois (les appels concurrents attendent).
+/// </summary>
+public sealed class MiniMaxEngine
 {
-    private const int INF = 1_000_000;
-    private const int QUIESCENCE_MAX_DEPTH = 4;
+    private const int Infinity = 32_000;
+    private const int Mate = 30_000;
+    private const int MateBound = Mate - 1_000; // au-delà : mat forcé
+    private const int MaxPly = 100;
+    private const int MovesPerPly = 256;
 
-    // ── Valeurs des pièces (centi-pions) ─────────────────────────────────────
-    private static readonly Dictionary<PieceType, int> PieceValues = new()
-    {
-        { PieceType.Pawn,   100 },
-        { PieceType.Knight, 320 },
-        { PieceType.Bishop, 330 },
-        { PieceType.Rook,   500 },
-        { PieceType.Queen,  900 },
-        { PieceType.King,     0 },
-    };
-
-    // ── Table de valeurs positionnelles pour les pions ────────────────────────
-    static readonly int[,] PawnTableWhite = new int[8, 8]
-    {
-        { 0,   0,   0,   0,   0,   0,   0,   0 },
-        { 5,  10,  10, -10, -10,  10,  10,   5 },
-        { 5,  10,  20,  20,  20,  20,  10,   5 },
-        { 0,   5,  10,  25,  25,  10,   5,   0 },
-        { 0,   5,   5,  15,  15,   5,   5,   0 },
-        { 0,   0,   0,  10,  10,   0,   0,   0 },
-        { 0,   0,   0,   0,   0,   0,   0,   0 },
-        { 0,   0,   0,   0,   0,   0,   0,   0 },
-    };
-
-    // ── Table de transposition ────────────────────────────────────────────────
-    private const int    TT_SIZE    = 1 << 20; // ~1 million d'entrées ≈ 16 Mo
-    private const byte   BOUND_UPPER = 0;       // score est une borne supérieure (fail-low)
-    private const byte   BOUND_LOWER = 1;       // score est une borne inférieure (fail-high / beta cutoff)
-    private const byte   BOUND_EXACT = 2;       // score exact
+    private const int BoundUpper = 1, BoundLower = 2, BoundExact = 3;
 
     private struct TTEntry
     {
-        public ulong Hash;
-        public int   Score;
-        public byte  Depth;
-        public byte  Bound;
+        public ulong Key;
+        public ushort Move;
+        public short Score;
+        public byte Depth;
+        public byte Bound;
+        public byte Age;
     }
 
-    private readonly TTEntry[] _tt = new TTEntry[TT_SIZE];
+    private const int TableSize = 1 << 20; // 16 Mo
+    private readonly TTEntry[] _table = new TTEntry[TableSize];
+    private byte _age;
 
-    private void TTStore(ulong hash, int score, int depth, byte bound)
+    private readonly object _gate = new();
+    private readonly SearchBoard _board = new();
+    private readonly int[] _moves = new int[(MaxPly + 1) * MovesPerPly];
+    private readonly int[] _scores = new int[(MaxPly + 1) * MovesPerPly];
+    private readonly int[] _killers = new int[(MaxPly + 1) * 2];
+    private readonly int[] _history = new int[2 * 64 * 64];
+    private readonly Stopwatch _clock = new();
+    private ulong[] _repeatedKeys = Array.Empty<ulong>();
+
+    private int _timeMs;
+    private int _rootDepth;
+    private int _rootBestMove;
+    private bool _stop;
+    private CancellationToken _cancellation;
+    private long _nodes, _generated, _evaluations;
+
+    private static readonly int[] Reductions = BuildReductions();
+
+    /// <summary>Dernière profondeur entièrement calculée.</summary>
+    public int LastDepth { get; private set; }
+
+    /// <summary>Le score annonce-t-il un mat forcé ?</summary>
+    public static bool IsMateScore(int score) => Math.Abs(score) >= MateBound;
+
+    private static int[] BuildReductions()
     {
-        // Ne pas stocker les scores de mat (dépendants du ply)
-        if (Math.Abs(score) > INF - 1000) return;
-
-        int idx = (int)(hash & (TT_SIZE - 1));
-        ref TTEntry entry = ref _tt[idx];
-
-        // Stratégie : conserver l'entrée si elle est à une plus grande profondeur
-        // (sauf si c'est une position différente)
-        if (entry.Hash == hash && entry.Depth > depth) return;
-
-        entry.Hash  = hash;
-        entry.Score = score;
-        entry.Depth = (byte)Math.Min(depth, 255);
-        entry.Bound = bound;
+        var table = new int[64 * 64];
+        for (int depth = 1; depth < 64; depth++)
+        for (int move = 1; move < 64; move++)
+            table[depth * 64 + move] = (int)(0.8 + Math.Log(depth) * Math.Log(move) / 2.2);
+        return table;
     }
-
-    private bool TTProbe(ulong hash, int depth, int alpha, int beta, out int score)
-    {
-        score = 0;
-        int idx = (int)(hash & (TT_SIZE - 1));
-        ref TTEntry entry = ref _tt[idx];
-
-        if (entry.Hash != hash || entry.Depth < depth) return false;
-
-        score = entry.Score;
-        if (entry.Bound == BOUND_EXACT) return true;
-        if (entry.Bound == BOUND_LOWER && score >= beta)  return true;
-        if (entry.Bound == BOUND_UPPER && score <= alpha) return true;
-        return false;
-    }
-
-    // ── Killer Moves (2 par ply, jusqu'à 64 plies) ───────────────────────────
-    private const int MAX_PLY = 64;
-    private readonly Move?[,] _killers = new Move?[MAX_PLY, 2];
-
-    private void StoreKiller(int ply, Move move)
-    {
-        if (ply >= MAX_PLY) return;
-        if (!SameMove(_killers[ply, 0], move))
-        {
-            _killers[ply, 1] = _killers[ply, 0];
-            _killers[ply, 0] = move;
-        }
-    }
-
-    private bool IsKiller(int ply, Move move)
-    {
-        if (ply >= MAX_PLY) return false;
-        return SameMove(_killers[ply, 0], move) || SameMove(_killers[ply, 1], move);
-    }
-
-    private static bool SameMove(Move? a, Move? b)
-    {
-        if (a == null || b == null) return false;
-        return a.FromPos == b.FromPos && a.ToPos == b.ToPos && a.Type == b.Type;
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Approfondissement itératif : de la profondeur 1 à depth,
-    /// limité par timeMs. Retourne le meilleur coup trouvé à la dernière
-    /// profondeur complètement terminée.
+    /// Cherche le meilleur coup. timeMs est un maximum : la recherche rend la main plus tôt
+    /// quand la réponse est forcée, stable ou qu'un mat est trouvé.
     /// </summary>
+    /// <param name="onEvaluated">Reçoit le coup choisi et son score (centi-pions, camp au trait).</param>
+    /// <param name="onStats">Reçoit (coups générés, nœuds visités, évaluations).</param>
     public Move? FindBestMove(
         GameState state,
-        int depth = 8,
-        int timeMs = 2000,
+        int depth = 64,
+        int timeMs = 1000,
         Action<Move, int>? onEvaluated = null,
-        Action<long, long, long>? onStats = null)
+        Action<long, long, long>? onStats = null,
+        CancellationToken cancellationToken = default)
     {
-        var sw = Stopwatch.StartNew();
-
-        var searchState = new GameState(state.CurrentPlayer, state.Board.Copy());
-
-        long nodesVisited       = 0;
-        long generatedMovesTotal = 0;
-        long leafEvaluations    = 0;
-
-        var rootMoves = GenerateAllLegalMoves(searchState);
-        if (rootMoves.Count == 0)
+        lock (_gate)
         {
-            onStats?.Invoke(generatedMovesTotal, nodesVisited, leafEvaluations);
-            return null;
+            _clock.Restart();
+            Prepare(state, timeMs, cancellationToken);
+
+            int legalMoves = CountLegalMoves();
+            int bestMove = 0, bestScore = 0;
+            if (legalMoves > 0)
+                bestMove = IterativeDeepening(Math.Min(depth, MaxPly / 2), legalMoves, out bestScore);
+
+            onStats?.Invoke(_generated, _nodes, _evaluations);
+            if (bestMove == 0) return null;
+
+            Move result = ToGameMove(bestMove);
+            onEvaluated?.Invoke(result, bestScore);
+            return result;
         }
-
-        OrderMoves(searchState, rootMoves, 0);
-
-        // Réinitialiser les killers pour cette nouvelle recherche
-        Array.Clear(_killers, 0, _killers.Length);
-
-        Move? bestSoFar       = null;
-        int   bestScoreSoFar  = -INF;
-        var   lastDepthScores = new Dictionary<Move, int>(rootMoves.Count);
-
-        for (int currentDepth = 1; currentDepth <= depth; currentDepth++)
-        {
-            if (sw.ElapsedMilliseconds >= timeMs) break;
-
-            bool completedDepth = true;
-            int  alpha          = -INF;
-            int  beta           = INF;
-            Move? bestAtThisDepth = null;
-
-            lastDepthScores.Clear();
-
-            foreach (var move in rootMoves)
-            {
-                if (sw.ElapsedMilliseconds >= timeMs)
-                {
-                    completedDepth = false;
-                    break;
-                }
-
-                searchState.MakeMoveFast(move, out var undo);
-
-                int score;
-                try
-                {
-                    score = -Search(
-                        searchState,
-                        currentDepth - 1,
-                        -beta, -alpha,
-                        ply: 1,
-                        allowNullMove: true,
-                        sw, timeMs,
-                        ref nodesVisited, ref generatedMovesTotal, ref leafEvaluations
-                    );
-                }
-                finally
-                {
-                    searchState.UnmakeMoveFast(undo);
-                }
-
-                lastDepthScores[move] = score;
-
-                if (score > alpha)
-                {
-                    alpha             = score;
-                    bestAtThisDepth   = move;
-                }
-            }
-
-            if (!completedDepth || bestAtThisDepth == null)
-            {
-                if (bestSoFar == null && bestAtThisDepth != null)
-                {
-                    bestSoFar      = bestAtThisDepth;
-                    bestScoreSoFar = alpha;
-                }
-                break;
-            }
-
-            bestSoFar      = bestAtThisDepth;
-            bestScoreSoFar = alpha;
-
-            // Réordonner les coups racine selon les scores de cette profondeur
-            rootMoves.Sort((a, b) =>
-            {
-                int sb = lastDepthScores.TryGetValue(b, out var vb) ? vb : int.MinValue;
-                int sa = lastDepthScores.TryGetValue(a, out var va) ? va : int.MinValue;
-                return sb.CompareTo(sa);
-            });
-        }
-
-        onStats?.Invoke(generatedMovesTotal, nodesVisited, leafEvaluations);
-
-        return bestSoFar ?? rootMoves[0];
     }
 
-    /// <summary>
-    /// Recherche récursive negamax avec alpha-beta, table de transposition,
-    /// killer moves et null move pruning.
-    /// </summary>
-    private int Search(
-        GameState currentState,
-        int depthRemaining,
-        int alpha, int beta,
-        int ply,
-        bool allowNullMove,
-        Stopwatch stopwatch, int timeMs,
-        ref long nodesVisited, ref long generatedMovesTotal, ref long leafEvaluations)
+    private void Prepare(GameState state, int timeMs, CancellationToken cancellationToken)
     {
-        nodesVisited++;
+        _board.Load(new StateString(state.CurrentPlayer, state.Board).ToString(), state.HalfMoveClock);
 
-        if (stopwatch.ElapsedMilliseconds > timeMs)
-            return Evaluate(currentState);
-
-        // ── Table de transposition : probe ────────────────────────────────────
-        ulong hash = currentState.ZobristHash;
-        if (TTProbe(hash, depthRemaining, alpha, beta, out int ttScore))
-            return ttScore;
-
-        // ── Profondeur épuisée → quiescence ───────────────────────────────────
-        if (depthRemaining <= 0)
+        // Une position déjà vue deux fois serait nulle si on y revenait.
+        var repeated = state.RepeatedPositions().ToList();
+        _repeatedKeys = new ulong[repeated.Count];
+        if (repeated.Count > 0)
         {
-            return Quiescence(
-                currentState, alpha, beta,
-                QUIESCENCE_MAX_DEPTH, ply,
-                stopwatch, timeMs,
-                ref nodesVisited, ref generatedMovesTotal, ref leafEvaluations);
-        }
-
-        bool inCheck = currentState.Board.IsInCheck(currentState.CurrentPlayer);
-
-        // ── Null Move Pruning ─────────────────────────────────────────────────
-        // Conditions : pas en échec, pas deux null moves de suite, profondeur ≥ 3,
-        // pas en finale (risque de zugzwang).
-        if (allowNullMove
-            && !inCheck
-            && depthRemaining >= 3
-            && !IsEndgameBoard(currentState))
-        {
-            const int R = 2; // réduction de profondeur
-            currentState.MakeNullMove(out var nullUndo);
-
-            int nullScore = -Search(
-                currentState,
-                depthRemaining - 1 - R,
-                -beta, -beta + 1,
-                ply + 1,
-                allowNullMove: false,
-                stopwatch, timeMs,
-                ref nodesVisited, ref generatedMovesTotal, ref leafEvaluations);
-
-            currentState.UnmakeNullMove(nullUndo);
-
-            if (nullScore >= beta)
+            var scratch = new SearchBoard();
+            for (int i = 0; i < repeated.Count; i++)
             {
-                TTStore(hash, beta, depthRemaining, BOUND_LOWER);
-                return beta;
+                scratch.Load(repeated[i]);
+                _repeatedKeys[i] = scratch.Key;
             }
         }
 
-        // ── Génération et tri des coups ───────────────────────────────────────
-        var legalMoves = GenerateAllLegalMoves(currentState);
-        generatedMovesTotal += legalMoves.Count;
-
-        if (legalMoves.Count == 0) return TerminalScore(currentState);
-
-        OrderMoves(currentState, legalMoves, ply);
-
-        byte bound = BOUND_UPPER;
-
-        foreach (var move in legalMoves)
-        {
-            currentState.MakeMoveFast(move, out var undo);
-
-            int score = -Search(
-                currentState,
-                depthRemaining - 1,
-                -beta, -alpha,
-                ply + 1,
-                allowNullMove: true,
-                stopwatch, timeMs,
-                ref nodesVisited, ref generatedMovesTotal, ref leafEvaluations);
-
-            currentState.UnmakeMoveFast(undo);
-
-            if (score >= beta)
-            {
-                // Coupure beta : stocker comme killer si c'est un coup silencieux
-                if (!IsCapture(currentState, move) && !IsPromotion(move))
-                    StoreKiller(ply, move);
-
-                TTStore(hash, score, depthRemaining, BOUND_LOWER);
-                return beta;
-            }
-
-            if (score > alpha)
-            {
-                alpha = score;
-                bound = BOUND_EXACT;
-            }
-
-            if (stopwatch.ElapsedMilliseconds > timeMs) break;
-        }
-
-        TTStore(hash, alpha, depthRemaining, bound);
-        return alpha;
+        _timeMs = timeMs;
+        _cancellation = cancellationToken;
+        _stop = false;
+        _nodes = _generated = _evaluations = 0;
+        _age++;
+        LastDepth = 0;
+        Array.Clear(_killers);
+        for (int i = 0; i < _history.Length; i++) _history[i] /= 4;
     }
 
-    /// <summary>
-    /// Recherche de quiétude : stand-pat puis prolongation sur coups tactiques.
-    /// </summary>
-    private int Quiescence(
-        GameState currentState,
-        int alpha, int beta,
-        int qDepth,
-        int ply,
-        Stopwatch stopwatch, int timeMs,
-        ref long nodesVisited, ref long generatedMovesTotal, ref long leafEvaluations)
+    private int CountLegalMoves()
     {
-        nodesVisited++;
-
-        if (stopwatch.ElapsedMilliseconds > timeMs || qDepth <= 0)
-            return Evaluate(currentState);
-
-        leafEvaluations++;
-        int standPat = Evaluate(currentState);
-
-        bool inCheck = currentState.Board.IsInCheck(currentState.CurrentPlayer);
-        if (!inCheck && standPat >= beta) return beta;
-        if (standPat > alpha) alpha = standPat;
-
-        var allMoves = GenerateAllLegalMoves(currentState);
-        generatedMovesTotal += allMoves.Count;
-
-        // Position terminale (mat / pat) détectée en quiescence
-        if (allMoves.Count == 0) return TerminalScore(currentState);
-
-        foreach (var move in allMoves)
+        int end = _board.Generate(_moves, 0, false), legal = 0;
+        _generated += end;
+        for (int i = 0; i < end; i++)
         {
-            if (!IsTacticalWithCheck(currentState, move)) continue;
-
-            currentState.MakeMoveFast(move, out var undo);
-
-            int score = -Quiescence(
-                currentState, -beta, -alpha,
-                qDepth - 1, ply + 1,
-                stopwatch, timeMs,
-                ref nodesVisited, ref generatedMovesTotal, ref leafEvaluations);
-
-            currentState.UnmakeMoveFast(undo);
-
-            if (score >= beta) return beta;
-            if (score > alpha) alpha = score;
+            if (!_board.Make(_moves[i])) continue;
+            _board.Unmake(_moves[i]);
+            legal++;
+            _rootBestMove = _moves[i]; // toujours un coup légal de secours
         }
-
-        return alpha;
+        return legal;
     }
 
-    /// <summary>Score terminal pour mat / pat.</summary>
-    private int TerminalScore(GameState s)
+    private int IterativeDeepening(int maxDepth, int legalMoves, out int bestScore)
     {
-        bool inCheck = s.Board.IsInCheck(s.CurrentPlayer);
-        return inCheck ? -INF + 1000 : 0;
-    }
+        bestScore = 0;
+        int bestMove = _rootBestMove, stableIterations = 0;
 
-    /// <summary>
-    /// Évalue la position : matériel + bonus positionnels.
-    /// Retourne le score du point de vue du camp au trait (negamax).
-    /// </summary>
-    private int Evaluate(GameState state)
-    {
-        int materialWhite = 0, materialBlack = 0;
-        int nonPawnMaterialWhite = 0, nonPawnMaterialBlack = 0;
-
-        Position? whiteKingPosition = null;
-        Position? blackKingPosition = null;
-
-        int[] whitePawnsByFile = new int[8];
-        int[] blackPawnsByFile = new int[8];
-
-        for (int rowIndex = 0; rowIndex < 8; rowIndex++)
+        for (_rootDepth = 1; _rootDepth <= maxDepth; _rootDepth++)
         {
-            for (int columnIndex = 0; columnIndex < 8; columnIndex++)
+            int score = SearchWithAspiration(_rootDepth, bestScore);
+
+            // Même interrompue, une itération commence par le meilleur coup précédent :
+            // un coup qui l'a remplacé est donc réellement meilleur.
+            if (_rootBestMove != bestMove) { bestMove = _rootBestMove; stableIterations = 0; }
+            else stableIterations++;
+
+            if (_stop) break;
+
+            bestScore = score;
+            LastDepth = _rootDepth;
+
+            if (legalMoves == 1) break;
+            if (Math.Abs(score) >= MateBound && _rootDepth > Mate - Math.Abs(score)) break;
+
+            // L'itération suivante coûte plus que toutes les précédentes réunies :
+            // inutile de l'entamer si elle n'a pas le temps d'aboutir.
+            int percent = stableIterations >= 5 ? 35 : stableIterations >= 2 ? 50 : 70;
+            if (_clock.ElapsedMilliseconds * 100 >= (long)_timeMs * percent) break;
+        }
+        return bestMove;
+    }
+
+    private int SearchWithAspiration(int depth, int previousScore)
+    {
+        if (depth < 5 || Math.Abs(previousScore) >= MateBound)
+            return Search(depth, -Infinity, Infinity, 0, false);
+
+        int window = 25;
+        int alpha = previousScore - window, beta = previousScore + window;
+        while (true)
+        {
+            int score = Search(depth, alpha, beta, 0, false);
+            if (_stop) return score;
+            window *= 3;
+            if (score <= alpha) alpha = window > 500 ? -Infinity : score - window;
+            else if (score >= beta) beta = window > 500 ? Infinity : score + window;
+            else return score;
+        }
+    }
+
+    private void CheckTime()
+    {
+        if ((_nodes & 1023) != 0) return;
+        if (_clock.ElapsedMilliseconds >= _timeMs || _cancellation.IsCancellationRequested) _stop = true;
+    }
+
+    private bool IsDraw()
+    {
+        if (_board.HalfMoves >= 100 || Evaluation.InsufficientMaterial(_board)) return true;
+        if (_board.HalfMoves < 4) return false; // une répétition demande au moins 4 demi-coups
+        foreach (ulong key in _repeatedKeys)
+            if (key == _board.Key) return true;
+        return _board.IsRepetitionInSearch();
+    }
+
+    private int Search(int depth, int alpha, int beta, int ply, bool allowNull)
+    {
+        bool root = ply == 0;
+        bool pvNode = beta - alpha > 1;
+        bool inCheck = _board.InCheck;
+
+        if (inCheck && ply < 2 * _rootDepth) depth++;
+        if (depth <= 0) return Quiescence(alpha, beta, ply);
+
+        _nodes++;
+        CheckTime();
+        if (_stop) return 0;
+
+        if (!root)
+        {
+            if (IsDraw() && !(inCheck && _board.HalfMoves >= 100 && IsMated(ply))) return 0;
+            alpha = Math.Max(alpha, ply - Mate);
+            beta = Math.Min(beta, Mate - ply - 1);
+            if (alpha >= beta) return alpha;
+        }
+        if (ply >= MaxPly - 1) return Evaluate();
+
+        // ── Table de transposition ───────────────────────────────────────────
+        ref TTEntry entry = ref _table[(int)(_board.Key & (TableSize - 1))];
+        int ttMove = 0;
+        if (entry.Key == _board.Key)
+        {
+            ttMove = entry.Move;
+            if (!pvNode && entry.Depth >= depth)
             {
-                var piece = state.Board[rowIndex, columnIndex];
-                if (piece == null) continue;
-
-                int pieceBaseValue = PieceValues[piece.Type];
-
-                if (piece.Color == Player.White)
-                {
-                    materialWhite += pieceBaseValue;
-                    if (piece.Type != PieceType.Pawn && piece.Type != PieceType.King)
-                        nonPawnMaterialWhite += pieceBaseValue;
-                }
-                else
-                {
-                    materialBlack += pieceBaseValue;
-                    if (piece.Type != PieceType.Pawn && piece.Type != PieceType.King)
-                        nonPawnMaterialBlack += pieceBaseValue;
-                }
-
-                switch (piece.Type)
-                {
-                    case PieceType.Pawn:
-                        if (piece.Color == Player.White)
-                        {
-                            whitePawnsByFile[columnIndex]++;
-                            materialWhite += PawnTableWhite[rowIndex, columnIndex];
-                        }
-                        else
-                        {
-                            blackPawnsByFile[columnIndex]++;
-                            materialBlack += PawnTableWhite[7 - rowIndex, columnIndex];
-                        }
-                        break;
-
-                    case PieceType.Knight:
-                        if (rowIndex >= 2 && rowIndex <= 5 && columnIndex >= 2 && columnIndex <= 5)
-                        {
-                            if (piece.Color == Player.White) materialWhite += 10;
-                            else materialBlack += 10;
-                        }
-                        break;
-
-                    case PieceType.Bishop:
-                        if (rowIndex >= 2 && rowIndex <= 5 && columnIndex >= 2 && columnIndex <= 5)
-                        {
-                            if (piece.Color == Player.White) materialWhite += 8;
-                            else materialBlack += 8;
-                        }
-                        break;
-
-                    case PieceType.Rook:
-                        if (columnIndex == 3 || columnIndex == 4)
-                        {
-                            if (piece.Color == Player.White) materialWhite += 5;
-                            else materialBlack += 5;
-                        }
-                        break;
-
-                    case PieceType.King:
-                        if (piece.Color == Player.White) whiteKingPosition = new Position(rowIndex, columnIndex);
-                        else blackKingPosition = new Position(rowIndex, columnIndex);
-                        break;
-                }
+                int ttScore = FromTable(entry.Score, ply);
+                if (entry.Bound == BoundExact
+                    || (entry.Bound == BoundLower && ttScore >= beta)
+                    || (entry.Bound == BoundUpper && ttScore <= alpha))
+                    return ttScore;
             }
         }
 
-        int positionScore = materialWhite - materialBlack;
-        bool isEndgamePhase = IsEndgame(nonPawnMaterialWhite, nonPawnMaterialBlack);
-
-        if (whiteKingPosition is Position wk && blackKingPosition is Position bk)
+        // ── Élagages avant génération des coups ──────────────────────────────
+        int staticEval = inCheck ? -Infinity : Evaluate();
+        if (!pvNode && !inCheck && Math.Abs(beta) < MateBound)
         {
-            bool wkCentral = wk.Row >= 2 && wk.Row <= 5 && wk.Column >= 2 && wk.Column <= 5;
-            bool bkCentral = bk.Row >= 2 && bk.Row <= 5 && bk.Column >= 2 && bk.Column <= 5;
+            // La marge est telle qu'aucune menace courte ne la renverse.
+            if (depth <= 6 && staticEval - 80 * depth >= beta) return staticEval;
 
-            if (isEndgamePhase)
+            // Coup nul : si passer son tour suffit, un vrai coup suffira aussi.
+            // Exclu sans pièces, à cause du zugzwang.
+            if (allowNull && depth >= 3 && staticEval >= beta && _board.HasNonPawnMaterial(_board.Side))
             {
-                if (wkCentral) positionScore += 20;
-                if (bkCentral) positionScore -= 20;
+                int reduction = 3 + depth / 4 + Math.Min((staticEval - beta) / 200, 3);
+                _board.MakeNull();
+                int score = -Search(depth - reduction, -beta, -beta + 1, ply + 1, false);
+                _board.UnmakeNull();
+                if (_stop) return 0;
+                if (score >= beta) return score >= MateBound ? beta : score;
+            }
+        }
+
+        if (depth >= 5 && ttMove == 0) depth--; // sans coup candidat, le tri est moins fiable
+
+        // ── Exploration des coups ────────────────────────────────────────────
+        int start = ply * MovesPerPly;
+        int end = _board.Generate(_moves, start, false);
+        _generated += end - start;
+        ScoreMoves(start, end, ply, ttMove);
+
+        int side = _board.Side;
+        int originalAlpha = alpha, best = -Infinity, bestMove = 0, played = 0;
+
+        for (int i = start; i < end; i++)
+        {
+            int move = PickNext(i, end);
+            bool quiet = SearchBoard.IsQuiet(move);
+            bool canPrune = !root && !inCheck && best > -MateBound;
+
+            // Capture perdante à faible profondeur
+            if (canPrune && !quiet && depth <= 5 && _scores[i] < 0 && !_board.SeeAtLeast(move, -100 * depth))
+                continue;
+
+            if (!_board.Make(move)) continue;
+            played++;
+            bool givesCheck = _board.InCheck;
+
+            // Coup calme peu prometteur à faible profondeur
+            if (canPrune && quiet && !pvNode && !givesCheck
+                && ((depth <= 5 && staticEval + 90 + 90 * depth <= alpha)
+                    || (depth <= 4 && played > 4 + 3 * depth * depth)))
+            {
+                _board.Unmake(move);
+                continue;
+            }
+
+            int score;
+            if (played == 1)
+            {
+                score = -Search(depth - 1, -beta, -alpha, ply + 1, true);
             }
             else
             {
-                if (wkCentral) positionScore -= 30;
-                if (bkCentral) positionScore += 30;
+                int reduction = 0;
+                if (depth >= 3 && played > 3 && quiet && !inCheck)
+                {
+                    reduction = Reductions[Math.Min(depth, 63) * 64 + Math.Min(played, 63)];
+                    if (pvNode) reduction--;
+                    if (givesCheck) reduction--;
+                    if (_scores[i] >= KillerScore) reduction--;
+                    else reduction -= _scores[i] / 8192;
+                    reduction = Math.Clamp(reduction, 0, depth - 2);
+                }
+
+                score = -Search(depth - 1 - reduction, -alpha - 1, -alpha, ply + 1, true);
+                if (score > alpha && reduction > 0)
+                    score = -Search(depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                if (score > alpha && score < beta)
+                    score = -Search(depth - 1, -beta, -alpha, ply + 1, true);
             }
+
+            _board.Unmake(move);
+            if (_stop) return 0;
+
+            if (score <= best) continue;
+            best = score;
+            if (score <= alpha) continue;
+
+            alpha = score;
+            bestMove = move;
+            if (root) _rootBestMove = move;
+            if (score < beta) continue;
+
+            if (quiet) RewardQuiet(move, start, i, ply, side, depth);
+            break;
         }
 
-        for (int fileIndex = 0; fileIndex < 8; fileIndex++)
+        if (played == 0)
         {
-            if (whitePawnsByFile[fileIndex] > 1) positionScore -= 10 * (whitePawnsByFile[fileIndex] - 1);
-            if (blackPawnsByFile[fileIndex] > 1) positionScore += 10 * (blackPawnsByFile[fileIndex] - 1);
+            // Aucun coup légal (les élagages n'interviennent qu'après un premier coup joué).
+            return inCheck ? ply - Mate : 0;
         }
 
-        return state.CurrentPlayer == Player.White ? positionScore : -positionScore;
+        Store(ref entry, bestMove, best, depth, ply,
+            best >= beta ? BoundLower : best > originalAlpha ? BoundExact : BoundUpper);
+        return best;
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    /// <summary>Détecte si le plateau est en phase de finale (peu de matériel).</summary>
-    private bool IsEndgameBoard(GameState state)
+    /// <summary>Le mat prime sur la règle des 50 coups.</summary>
+    private bool IsMated(int ply)
     {
-        int nonPawnMaterial = 0;
-        for (int r = 0; r < 8; r++)
-        for (int c = 0; c < 8; c++)
+        int start = ply * MovesPerPly, end = _board.Generate(_moves, start, false);
+        for (int i = start; i < end; i++)
         {
-            var piece = state.Board[r, c];
-            if (piece != null && piece.Type != PieceType.Pawn && piece.Type != PieceType.King)
-                nonPawnMaterial += PieceValues[piece.Type];
+            if (!_board.Make(_moves[i])) continue;
+            _board.Unmake(_moves[i]);
+            return false;
         }
-        return nonPawnMaterial <= 2 * PieceValues[PieceType.Rook];
+        return true;
     }
 
-    /// <summary>
-    /// Génère tous les coups légaux pour le camp au trait.
-    /// Version rapide : la légalité est vérifiée via MakeMoveFast/IsInCheck/UnmakeMoveFast
-    /// (O(2-4 copies de pièces) au lieu de Board.Copy() qui copie 32+ pièces par coup).
-    /// Seul le roque utilise encore l'ancien chemin (vérification "ne pas passer par un échec").
-    /// </summary>
-    private List<Move> GenerateAllLegalMoves(GameState s)
+    /// <summary>Prolonge les captures et promotions pour n'évaluer que des positions calmes.</summary>
+    private int Quiescence(int alpha, int beta, int ply)
     {
-        var list = new List<Move>(64);
-        var player = s.CurrentPlayer;
+        _nodes++;
+        CheckTime();
+        if (_stop) return 0;
+        if (Evaluation.InsufficientMaterial(_board)) return 0;
+        if (ply >= MaxPly - 1) return Evaluate();
 
-        for (int r = 0; r < 8; r++)
-        for (int c = 0; c < 8; c++)
+        bool inCheck = _board.InCheck;
+        int best = -Infinity, standPat = 0;
+        if (!inCheck)
         {
-            var piece = s.Board[r, c];
-            if (piece == null || piece.Color != player) continue;
+            best = standPat = Evaluate();
+            if (best >= beta) return best;
+            alpha = Math.Max(alpha, best);
+        }
 
-            var pos = new Position(r, c);
+        int start = ply * MovesPerPly;
+        int end = _board.Generate(_moves, start, !inCheck); // en échec : toutes les parades
+        _generated += end - start;
+        ScoreMoves(start, end, ply, 0);
 
-            foreach (var move in piece.GetMoves(pos, s.Board))
+        for (int i = start; i < end; i++)
+        {
+            int move = PickNext(i, end);
+            if (!inCheck)
             {
-                bool legal;
-
-                if (move.Type == MoveType.CastleKS || move.Type == MoveType.CastleQS)
+                if (_scores[i] < 0) break; // il ne reste que des captures perdantes
+                if (!SearchBoard.IsPromotion(move))
                 {
-                    // Le roque nécessite une vérification spéciale (roi ne doit pas
-                    // passer par une case en échec) → chemin original avec Board.Copy().
-                    legal = move.IsLegal(s.Board);
+                    int victim = _board.Squares[SearchBoard.To(move)];
+                    int gain = victim == SearchBoard.Empty ? 100 : SearchBoard.SeeValue[victim % 6];
+                    if (standPat + gain + 200 <= alpha) continue;
                 }
-                else
-                {
-                    // Vérification rapide : joue le coup, teste si le roi est en échec,
-                    // puis annule. Évite la copie complète du plateau.
-                    s.MakeMoveFast(move, out var undo);
-                    legal = !s.Board.IsInCheck(player);
-                    s.UnmakeMoveFast(undo);
-                }
-
-                if (legal) list.Add(move);
             }
+
+            if (!_board.Make(move)) continue;
+            int score = -Quiescence(-beta, -alpha, ply + 1);
+            _board.Unmake(move);
+            if (_stop) return 0;
+
+            if (score <= best) continue;
+            best = score;
+            if (score >= beta) break;
+            alpha = Math.Max(alpha, score);
         }
 
-        return list;
+        return best == -Infinity ? ply - Mate : best; // en échec sans parade : mat
     }
 
-    private static bool IsCapture(GameState s, Move m)
-        => s.Board[m.ToPos] != null || m.Type == MoveType.EnPassant;
-
-    private static bool IsPromotion(Move m)
-        => m.Type == MoveType.PawnPromotion;
-
-    /// <summary>Coup "tactique" pour la quiescence : capture, promotion ou coup qui donne échec.</summary>
-    private bool IsTacticalWithCheck(GameState state, Move m)
+    private int Evaluate()
     {
-        if (IsPromotion(m) || IsCapture(state, m)) return true;
-
-        state.MakeMoveFast(m, out var undo);
-        bool givesCheck = state.Board.IsInCheck(state.CurrentPlayer);
-        state.UnmakeMoveFast(undo);
-
-        return givesCheck;
+        _evaluations++;
+        return Evaluation.Evaluate(_board);
     }
 
-    /// <summary>
-    /// Tri des coups :
-    ///   1. Promotions (10 000)
-    ///   2. Captures, triées MVV-LVA (1 000 + valeur_victime × 10 − valeur_attaquant)
-    ///   3. Killer moves (900)
-    ///   4. Coups silencieux (0)
-    /// </summary>
-    private void OrderMoves(GameState s, List<Move> moves, int ply)
-    {
-        moves.Sort((a, b) => MoveScore(s, b, ply).CompareTo(MoveScore(s, a, ply)));
-    }
+    // ── Tri des coups ────────────────────────────────────────────────────────
+    // Coup de la table > bonnes captures > killers > historique > captures perdantes (< 0)
 
-    private int MoveScore(GameState s, Move m, int ply)
-    {
-        if (IsPromotion(m)) return 10_000;
+    private const int TableMoveScore = 1 << 30;
+    private const int CaptureScore = 1 << 24;
+    private const int KillerScore = 1 << 22;
+    private const int HistoryMax = 16_384;
 
-        if (IsCapture(s, m))
+    private void ScoreMoves(int start, int end, int ply, int ttMove)
+    {
+        int killer1 = _killers[ply * 2], killer2 = _killers[ply * 2 + 1];
+        int historyBase = _board.Side * 4096;
+
+        for (int i = start; i < end; i++)
         {
-            int victimValue = m.Type == MoveType.EnPassant
-                ? PieceValues[PieceType.Pawn]
-                : (s.Board[m.ToPos] != null ? PieceValues[s.Board[m.ToPos].Type] : 0);
-            int attackerValue = s.Board[m.FromPos] != null ? PieceValues[s.Board[m.FromPos].Type] : 0;
-            // MVV-LVA : prioriser les captures de haute valeur faites par des pièces de faible valeur
-            return 1_000 + victimValue * 10 - attackerValue;
+            int move = _moves[i];
+            if (move == ttMove) _scores[i] = TableMoveScore;
+            else if (!SearchBoard.IsQuiet(move)) _scores[i] = ScoreTactical(move);
+            else if (move == killer1) _scores[i] = KillerScore + 1;
+            else if (move == killer2) _scores[i] = KillerScore;
+            else _scores[i] = HistoryMax + _history[historyBase + (move & 4095)];
         }
-
-        if (IsKiller(ply, m)) return 900;
-
-        return 0;
     }
 
-    private bool IsEndgame(int nonPawnWhite, int nonPawnBlack)
-        => nonPawnWhite + nonPawnBlack <= 2 * PieceValues[PieceType.Rook];
+    private int ScoreTactical(int move)
+    {
+        int victim = _board.Squares[SearchBoard.To(move)];
+        int attacker = _board.Squares[SearchBoard.From(move)] % 6;
+        int gain = victim != SearchBoard.Empty ? SearchBoard.SeeValue[victim % 6]
+            : SearchBoard.IsCapture(move) ? 100 : 0;
+
+        if (SearchBoard.IsPromotion(move))
+        {
+            // Les sous-promotions ne servent qu'exceptionnellement : en dernier.
+            if (SearchBoard.PromotionType(move) != SearchBoard.Queen) return gain - CaptureScore;
+            gain += 900;
+        }
+
+        int order = gain * 8 - attacker;
+        return _board.SeeAtLeast(move, 0) ? CaptureScore + order : order - CaptureScore;
+    }
+
+    private int PickNext(int from, int end)
+    {
+        int best = from;
+        for (int i = from + 1; i < end; i++)
+            if (_scores[i] > _scores[best]) best = i;
+
+        if (best != from)
+        {
+            (_moves[from], _moves[best]) = (_moves[best], _moves[from]);
+            (_scores[from], _scores[best]) = (_scores[best], _scores[from]);
+        }
+        return _moves[from];
+    }
+
+    private void RewardQuiet(int move, int start, int index, int ply, int side, int depth)
+    {
+        if (_killers[ply * 2] != move)
+        {
+            _killers[ply * 2 + 1] = _killers[ply * 2];
+            _killers[ply * 2] = move;
+        }
+
+        int bonus = Math.Min(depth * depth * 16, 1600);
+        UpdateHistory(side, move, bonus);
+        // Les coups calmes essayés avant celui-ci étaient mal classés.
+        for (int i = start; i < index; i++)
+            if (SearchBoard.IsQuiet(_moves[i])) UpdateHistory(side, _moves[i], -bonus);
+    }
+
+    private void UpdateHistory(int side, int move, int bonus)
+    {
+        ref int value = ref _history[side * 4096 + (move & 4095)];
+        value += bonus - value * Math.Abs(bonus) / HistoryMax;
+    }
+
+    // ── Table de transposition ───────────────────────────────────────────────
+    // Les scores de mat y sont stockés relativement au nœud, pas à la racine.
+
+    private void Store(ref TTEntry entry, int move, int score, int depth, int ply, int bound)
+    {
+        bool samePosition = entry.Key == _board.Key;
+        if (samePosition && move == 0) move = entry.Move;
+        if (bound != BoundExact && entry.Age == _age && entry.Depth > depth + (samePosition ? 3 : 6)) return;
+
+        entry.Key = _board.Key;
+        entry.Move = (ushort)move;
+        entry.Score = (short)(score >= MateBound ? score + ply : score <= -MateBound ? score - ply : score);
+        entry.Depth = (byte)depth;
+        entry.Bound = (byte)bound;
+        entry.Age = _age;
+    }
+
+    private static int FromTable(int score, int ply)
+        => score >= MateBound ? score - ply : score <= -MateBound ? score + ply : score;
+
+    // ── Conversion vers les types du jeu ─────────────────────────────────────
+
+    private static Move ToGameMove(int move)
+    {
+        Position from = ToPosition(SearchBoard.From(move)), to = ToPosition(SearchBoard.To(move));
+        if (SearchBoard.IsPromotion(move))
+        {
+            return new PawnPromotion(from, to, SearchBoard.PromotionType(move) switch
+            {
+                SearchBoard.Knight => PieceType.Knight,
+                SearchBoard.Bishop => PieceType.Bishop,
+                SearchBoard.Rook => PieceType.Rook,
+                _ => PieceType.Queen,
+            });
+        }
+
+        return SearchBoard.Flag(move) switch
+        {
+            SearchBoard.FlagDouble => new DoublePawn(from, to),
+            SearchBoard.FlagCastleK => new Castle(MoveType.CastleKS, from),
+            SearchBoard.FlagCastleQ => new Castle(MoveType.CastleQS, from),
+            SearchBoard.FlagEnPassant => new EnPassant(from, to),
+            _ => new NormalMove(from, to),
+        };
+    }
+
+    private static Position ToPosition(int sq) => new(7 - (sq >> 3), sq & 7);
 }
