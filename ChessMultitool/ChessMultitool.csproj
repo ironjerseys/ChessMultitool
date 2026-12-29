@@ -1,7 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net9.0-android</TargetFrameworks>
+		<TargetFrameworks>net10.0-android</TargetFrameworks>
+		<!-- 10.0.110 ne sait pas convertir les SVG du jeu de pièces "cardinal" (SkiaSharp MissingMethodException) -->
+		<MauiVersion>10.0.20</MauiVersion>
 		<OutputType>Exe</OutputType>
 		<RootNamespace>ChessMultitool</RootNamespace>
 		<UseMaui>true</UseMaui>
