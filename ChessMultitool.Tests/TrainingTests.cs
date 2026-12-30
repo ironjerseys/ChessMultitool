@@ -54,8 +54,10 @@ public sealed class TrainingTests
 
         var plan = TrainingPlanner.Build("someone", games, mistakes);
 
-        Assert.Equal(new[] { StepKind.Opening, StepKind.Tactics, StepKind.Endgame }, plan.Steps.Select(s => s.Kind));
-        Assert.Equal(new[] { "Caro-Kann Defense", "hangingPiece", "pawnEndgame" }, plan.Steps.Select(s => s.Focus));
+        Assert.Equal(12, plan.Steps.Count);
+        Assert.Equal(new[] { StepKind.Opening, StepKind.Tactics, StepKind.Endgame, StepKind.Tactics }, plan.Steps.Take(4).Select(s => s.Kind));
+        Assert.Equal(new[] { "Caro-Kann Defense", "hangingPiece", "pawnEndgame", "fork", "Italian Game" }, plan.Steps.Take(5).Select(s => s.Focus));
+        Assert.Equal(StepKind.Review, plan.Steps[^1].Kind);
         Assert.Equal(Player.Black, plan.Steps[0].Side);
         Assert.Contains(plan.Weaknesses, w => w.Title == "Playing Black");
         Assert.Equal(new[] { true, false, false }, Enumerable.Range(0, 3).Select(plan.IsUnlocked));
@@ -65,7 +67,7 @@ public sealed class TrainingTests
 
         var rescan = TrainingPlanner.Build("Someone", games, mistakes);
         rescan.KeepProgressFrom(plan);
-        Assert.Equal(new[] { true, false, false }, rescan.Steps.Select(s => s.Completed));
+        Assert.Equal(new[] { true, false, false }, rescan.Steps.Take(3).Select(s => s.Completed));
     }
 
     [Fact]
@@ -110,8 +112,46 @@ public sealed class TrainingTests
     }
 
     [Fact]
-    public void Planner_WithoutData_StillGivesThreeSteps()
-        => Assert.Equal(3, TrainingPlanner.Build("x", Array.Empty<PlayedGame>(), new MistakeReport()).Steps.Count);
+    public void Planner_WithoutData_StillGivesTwelveDistinctSteps()
+    {
+        var plan = TrainingPlanner.Build("x", Array.Empty<PlayedGame>(), new MistakeReport());
+
+        Assert.Equal(12, plan.Steps.Select(s => (s.Kind, s.Focus, s.Side)).Distinct().Count());
+        Assert.All(plan.Steps.Where(s => s.Kind == StepKind.Opening), s => Assert.NotNull(OpeningCourses.ByName(s.Focus)));
+        Assert.Empty(plan.Weaknesses);
+    }
+
+    [Theory]
+    [InlineData("d4 d5 Nf3 Nc6 Bg5 f6", "Queens-Pawn-Game-Chigorin-Variation", "Torre Attack")]
+    [InlineData("d4 d5 Bf4 Nf6 Nf3 e6", "Queens-Pawn-Game-Accelerated-London-System", "London System")]
+    [InlineData("e4 c6 Nf3 d5 exd5 cxd5", "Caro-Kann-Defense", "Caro-Kann Two Knights")]
+    [InlineData("e4 c6 Nc3 d5 d4 dxe4", "Caro-Kann-Defense", "Caro-Kann Defense")]
+    [InlineData("e4 c6", "Caro-Kann-Defense-Two-Knights-Attack", "Caro-Kann Two Knights")]
+    public void For_UsesMovesWhenTheNameIsTooVague(string moves, string slug, string expected)
+        => Assert.Equal(expected, OpeningCourses.For(new PlayedGame { Moves = moves.Split(' '), OpeningSlug = slug })?.Name);
+
+    [Fact]
+    public void Planner_PicksWeakest_ThenOtherColor_ThenNextWeakest()
+    {
+        var games = Repeat(6, "Slav-Defense", Player.Black, 0)
+            .Concat(Repeat(12, "Caro-Kann-Defense", Player.Black, 1))
+            .Concat(Repeat(5, "French-Defense", Player.Black, 0.2))
+            .Concat(Repeat(9, "Torre-Attack", Player.White, 1)).ToList();
+
+        var openings = TrainingPlanner.Build("x", games, new MistakeReport()).Steps.Where(s => s.Kind == StepKind.Opening);
+
+        Assert.Equal(new[] { "Slav Defense", "Torre Attack", "French Defense" }, openings.Select(s => s.Focus));
+    }
+
+    [Fact]
+    public void CompletedStep_StaysUnlockedWhenItsPlaceChanges()
+    {
+        var plan = TrainingPlanner.Build("x", Array.Empty<PlayedGame>(), new MistakeReport());
+        plan.Steps[4].Completed = true;
+
+        Assert.True(plan.IsUnlocked(4));
+        Assert.False(plan.IsUnlocked(3));
+    }
 
     [Fact]
     public void Session_FailedExerciseComesBack_ThenLessonCompletes()
@@ -124,7 +164,7 @@ public sealed class TrainingTests
         PlayExercise(session);
         Assert.Equal(0, session.Completed);
 
-        for (int i = 0; i < 3; i++) PlayExercise(session);
+        for (int i = 0; i < lines.Length; i++) PlayExercise(session);
         Assert.True(session.IsDone);
     }
 

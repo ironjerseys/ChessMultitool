@@ -7,7 +7,9 @@ public sealed class MistakeReport
 {
     public int Games { get; set; }
     public int Blunders { get; set; }
-    /// <summary>Thème tactique (nom Lichess) -> nombre de gaffes punies par ce motif.</summary>
+    /// <summary>Gaffes commises dans une position gagnante.</summary>
+    public int MissedWins { get; set; }
+    /// <summary>Thème tactique (nom Lichess) -> nombre de gaffes : motif manqué, ou motif qui les punit.</summary>
     public Dictionary<string, int> Tactics { get; } = new();
     /// <summary>Type de finale (nom Lichess) -> parties l'ayant atteint.</summary>
     public Dictionary<string, EndgameStats> Endgames { get; } = new();
@@ -27,6 +29,7 @@ public sealed class GameAnalyzer
     private const int MsPerPosition = 40;
     private const int FirstPly = 6; // les tout premiers coups relèvent de l'ouverture
     private const int BlunderLoss = 200;
+    private const int Winning = 200;
 
     private readonly MiniMaxEngine engine = new();
 
@@ -48,6 +51,7 @@ public sealed class GameAnalyzer
     {
         var state = new GameState(Player.White, Board.Initial());
         int? before = null; // évaluation avant le coup du joueur, de son point de vue
+        Move? missed = null; // meilleur coup dans cette même position
         string? endgame = null;
         int endgameBlunders = 0;
 
@@ -58,7 +62,8 @@ public sealed class GameAnalyzer
             if (move == null) break; // PGN illisible : on garde ce qui précède
 
             bool playerMoves = state.CurrentPlayer == game.Side;
-            if (playerMoves && ply >= FirstPly) before ??= Evaluate(state, out _);
+            if (playerMoves && ply >= FirstPly) before ??= Evaluate(state, out missed);
+            var previous = playerMoves ? new GameState(state.CurrentPlayer, state.Board.Copy()) : null;
             state.MakeMove(move);
             endgame = EndgameType(state.Board) ?? endgame;
 
@@ -70,8 +75,15 @@ public sealed class GameAnalyzer
             if (before - after < BlunderLoss || before < -400 || after > 400) continue;
 
             report.Blunders++;
-            if (EndgameType(state.Board) != null) endgameBlunders++;
-            else if (reply != null && Classify(state, reply, after) is string theme)
+            bool missedWin = before >= Winning;
+            if (missedWin) report.MissedWins++;
+            if (EndgameType(state.Board) != null) { endgameBlunders++; continue; }
+
+            // Gain manqué : c'est le coup à trouver qui compte ; sinon, la punition adverse.
+            string? theme = missedWin
+                ? missed == null ? null : Classify(previous!, missed, mate: before >= 1000)
+                : reply == null ? null : Classify(state, reply, mate: after <= -1000);
+            if (theme != null)
                 report.Tactics[theme] = report.Tactics.GetValueOrDefault(theme) + 1;
         }
 
@@ -94,12 +106,12 @@ public sealed class GameAnalyzer
         return Math.Clamp(score, -999, 999);
     }
 
-    /// <summary>Motif par lequel la réponse adverse punit la gaffe.</summary>
-    private static string? Classify(GameState state, Move reply, int after)
+    /// <summary>Motif tactique du coup fort dans la position.</summary>
+    private static string? Classify(GameState state, Move strong, bool mate)
     {
-        if (after <= -1000) return "mate";
-        if (!state.Board.IsEmpty(reply.ToPos)) return "hangingPiece";
-        return IsFork(state, reply) ? "fork" : null;
+        if (mate) return "mate";
+        if (!state.Board.IsEmpty(strong.ToPos)) return "hangingPiece";
+        return IsFork(state, strong) ? "fork" : null;
     }
 
     private static bool IsFork(GameState state, Move reply)

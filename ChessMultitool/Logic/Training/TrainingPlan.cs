@@ -3,13 +3,13 @@ namespace ChessLogic.Training;
 /// <summary>Site d'où viennent les parties.</summary>
 public enum GameSource { ChessCom, Lichess }
 
-public enum StepKind { Opening, Tactics, Endgame }
+public enum StepKind { Opening, Tactics, Endgame, Review }
 
 /// <summary>Une étape du chemin d'entraînement.</summary>
 public sealed class TrainingStep
 {
     public StepKind Kind { get; set; }
-    /// <summary>Nom du cours d'ouverture, ou thème de puzzle Lichess.</summary>
+    /// <summary>Nom du cours d'ouverture, ou thèmes de puzzle Lichess séparés par "|".</summary>
     public string Focus { get; set; } = "";
     /// <summary>Camp à jouer (ouvertures uniquement).</summary>
     public Player Side { get; set; }
@@ -36,8 +36,8 @@ public sealed class TrainingPlan
 
     public bool IsFinished => Steps.All(s => s.Completed);
 
-    /// <summary>Une étape s'ouvre quand toutes les précédentes sont validées.</summary>
-    public bool IsUnlocked(int index) => Steps.Take(index).All(s => s.Completed);
+    /// <summary>Une étape s'ouvre quand toutes les précédentes sont validées ; une fois validée, elle le reste.</summary>
+    public bool IsUnlocked(int index) => Steps[index].Completed || Steps.Take(index).All(s => s.Completed);
 
     /// <summary>Garde les étapes déjà validées si le même point ressort, sauf si le chemin précédent était fini.</summary>
     public void KeepProgressFrom(TrainingPlan? previous)
@@ -54,6 +54,15 @@ public sealed class TrainingPlan
 public static class TrainingPlanner
 {
     private const int MinOpeningGames = 3;
+    private const int Openings = 3, Tactics = 5, Endgames = 3;
+
+    // Complètent le chemin quand les parties ne révèlent pas assez de points faibles.
+    private static readonly (string Name, Player Side)[] DefaultOpenings =
+    {
+        ("Italian Game", Player.White), ("Caro-Kann Defense", Player.Black), ("Queen's Gambit Declined", Player.Black),
+    };
+    private static readonly string[] DefaultTactics = { "fork", "hangingPiece", "mate", "defensiveMove", "pin" };
+    private static readonly string[] DefaultEndgames = { "rookEndgame", "pawnEndgame", "queenEndgame" };
 
     public static TrainingPlan Build(string username, IReadOnlyList<PlayedGame> games, MistakeReport mistakes)
     {
@@ -64,68 +73,79 @@ public static class TrainingPlanner
             Rating = games.OrderByDescending(g => g.EndedAt).FirstOrDefault()?.Rating ?? 1000,
         };
 
-        AddOpening(plan, games);
-        AddTactics(plan, mistakes);
-        AddEndgame(plan, mistakes);
+        var openings = new Queue<TrainingStep>(PickOpenings(plan, games));
+        var tactics = new Queue<TrainingStep>(PickTactics(plan, mistakes));
+        var endgames = new Queue<TrainingStep>(PickEndgames(plan, mistakes));
+        var themes = tactics.Concat(endgames).Select(s => s.Focus).ToList();
+
+        // Une tactique sur deux étapes environ : c'est là que se perdent la plupart des parties.
+        while (openings.Count + tactics.Count + endgames.Count > 0)
+            foreach (var queue in new[] { openings, tactics, endgames, tactics })
+                if (queue.TryDequeue(out var step)) plan.Steps.Add(step);
+        plan.Steps.Add(new TrainingStep { Kind = StepKind.Review, Focus = string.Join('|', themes), Title = "Mixed review" });
+
         AddTimeTrouble(plan, games);
         AddColorGap(plan, games);
         return plan;
     }
 
-    private static void AddOpening(TrainingPlan plan, IReadOnlyList<PlayedGame> games)
+    /// <summary>L'ouverture la plus faible, la plus jouée avec l'autre couleur, puis les suivantes les plus faibles.</summary>
+    private static List<TrainingStep> PickOpenings(TrainingPlan plan, IReadOnlyList<PlayedGame> games)
     {
         var groups = games
-            .Select(g => (Game: g, Course: OpeningCourses.BySlug(g.OpeningSlug)))
+            .Select(g => (Game: g, Course: OpeningCourses.For(g)))
             .Where(x => x.Course != null)
             .GroupBy(x => (x.Course!.Name, x.Game.Side))
             .Select(g => (g.Key.Name, g.Key.Side, Games: g.Count(), Rate: g.Average(x => x.Game.Points)))
             .ToList();
 
         // Un mauvais score pèse d'autant plus qu'il repose sur beaucoup de parties.
-        var ranked = groups.OrderByDescending(g => (0.5 - g.Rate) * g.Games / (g.Games + 4)).ToList();
-        var weakest = ranked.FirstOrDefault(g => g.Games >= MinOpeningGames);
-        if (weakest.Name == null) weakest = ranked.FirstOrDefault();
+        var ranked = groups.OrderByDescending(g => g.Games >= MinOpeningGames)
+            .ThenByDescending(g => (0.5 - g.Rate) * g.Games / (g.Games + 4)).ToList();
+        var otherColor = groups.Where(g => g.Games >= MinOpeningGames && g.Side != ranked[0].Side)
+            .OrderByDescending(g => g.Games).Take(1);
+        var picked = ranked.Take(1).Concat(otherColor).Concat(ranked).Distinct().Take(Openings).ToList();
 
-        if (weakest.Name == null)
+        foreach (var (name, side, count, rate) in picked.Where(g => g.Games >= MinOpeningGames))
+            AddWeakness(plan, $"{name} as {side}",
+                $"{(rate < 0.5 ? "Below par" : "One of your main openings")}: {Percent(rate)} score over {Count(count, "game")}.");
+
+        return picked.Select(g => (g.Name, g.Side)).Concat(DefaultOpenings).Distinct().Take(Openings)
+            .Select(o => new TrainingStep { Kind = StepKind.Opening, Focus = o.Name, Side = o.Side, Title = $"{o.Name} as {o.Side}" })
+            .ToList();
+    }
+
+    private static List<TrainingStep> PickTactics(TrainingPlan plan, MistakeReport mistakes)
+    {
+        var found = mistakes.Tactics.OrderByDescending(t => t.Value).ToList();
+        if (mistakes.Blunders > 0)
         {
-            AddStep(plan, StepKind.Opening, "Italian Game", Player.White, "Italian Game as White",
-                "No recurring opening found in your games, so start with a classic.");
-            return;
+            string detail = $"{Count(mistakes.Blunders, "serious mistake")} in {Count(mistakes.Games, "analyzed game")}";
+            if (mistakes.MissedWins > 0) detail += $", {mistakes.MissedWins} from a winning position";
+            if (found.Count > 0) detail += $". Most common theme: {ThemeName(found[0].Key).ToLowerInvariant()}";
+            AddWeakness(plan, "Tactics", detail + ".");
         }
-
-        AddStep(plan, StepKind.Opening, weakest.Name, weakest.Side, $"{weakest.Name} as {weakest.Side}",
-            $"{(weakest.Rate < 0.5 ? "Your weakest opening" : "Your opening with the most room to improve")}: "
-            + $"{Percent(weakest.Rate)} score over {Count(weakest.Games, "game")}.");
+        return ThemeSteps(StepKind.Tactics, found.Select(t => t.Key).Concat(DefaultTactics), Tactics);
     }
 
-    private static void AddTactics(TrainingPlan plan, MistakeReport mistakes)
+    private static List<TrainingStep> PickEndgames(TrainingPlan plan, MistakeReport mistakes)
     {
-        var worst = mistakes.Tactics.OrderByDescending(t => t.Value).FirstOrDefault();
-        string theme = worst.Key ?? "fork";
-        string detail = $"{Count(mistakes.Blunders, "serious mistake")} in {Count(mistakes.Games, "analyzed game")}";
-        detail += theme switch
-        {
-            _ when worst.Key == null => ". Keep your tactics sharp.",
-            "mate" => $", {worst.Value} allowing a forced mate.",
-            "hangingPiece" => $", {worst.Value} leaving material to be captured.",
-            _ => $", {worst.Value} allowing a double attack.",
-        };
-        AddStep(plan, StepKind.Tactics, theme, Player.None, ThemeName(theme), detail);
-    }
-
-    private static void AddEndgame(TrainingPlan plan, MistakeReport mistakes)
-    {
-        var worst = mistakes.Endgames
+        var found = mistakes.Endgames
             .Where(e => e.Value.Points < e.Value.Games || e.Value.Blunders > 0)
             .OrderByDescending(e => e.Value.Games - e.Value.Points + e.Value.Blunders)
-            .FirstOrDefault();
-        string theme = worst.Key ?? "rookEndgame";
-        string detail = worst.Key == null
-            ? "No clear weakness in your recent games, so practice the most common endgame."
-            : $"{Percent(worst.Value.Points / worst.Value.Games)} score in {Count(worst.Value.Games, "game")} reaching it, "
-              + $"with {Count(worst.Value.Blunders, "serious mistake")}.";
-        AddStep(plan, StepKind.Endgame, theme, Player.None, ThemeName(theme), detail);
+            .ToList();
+        if (found.Count > 0)
+        {
+            var (theme, stats) = found[0];
+            AddWeakness(plan, ThemeName(theme), $"{Percent(stats.Points / stats.Games)} score in "
+                + $"{Count(stats.Games, "game")} reaching one, with {Count(stats.Blunders, "serious mistake")}.");
+        }
+        return ThemeSteps(StepKind.Endgame, found.Select(e => e.Key).Concat(DefaultEndgames), Endgames);
     }
+
+    private static List<TrainingStep> ThemeSteps(StepKind kind, IEnumerable<string> themes, int count)
+        => themes.Distinct().Take(count)
+            .Select(t => new TrainingStep { Kind = kind, Focus = t, Title = ThemeName(t) }).ToList();
 
     private static void AddTimeTrouble(TrainingPlan plan, IReadOnlyList<PlayedGame> games)
     {
@@ -153,17 +173,16 @@ public static class TrainingPlanner
         });
     }
 
-    private static void AddStep(TrainingPlan plan, StepKind kind, string focus, Player side, string title, string detail)
-    {
-        plan.Steps.Add(new TrainingStep { Kind = kind, Focus = focus, Side = side, Title = title });
-        plan.Weaknesses.Add(new Weakness { Title = title, Detail = detail });
-    }
+    private static void AddWeakness(TrainingPlan plan, string title, string detail)
+        => plan.Weaknesses.Add(new Weakness { Title = title, Detail = detail });
 
     private static string ThemeName(string theme) => theme switch
     {
         "mate" => "Checkmate patterns",
         "hangingPiece" => "Hanging pieces",
         "fork" => "Forks",
+        "pin" => "Pins",
+        "defensiveMove" => "Finding the defense",
         "queenEndgame" => "Queen endgames",
         "rookEndgame" => "Rook endgames",
         "bishopEndgame" => "Bishop endgames",

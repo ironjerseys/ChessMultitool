@@ -8,6 +8,9 @@ public sealed record OpeningCourse(string Name, string[] Slugs, OpeningLine[] Li
 /// <summary>Lignes principales à travailler pour chaque ouverture.</summary>
 public static class OpeningCourses
 {
+    private const string Torre = "Torre Attack";
+    private const string CaroKannKnights = "Caro-Kann Two Knights";
+
     public static readonly IReadOnlyList<OpeningCourse> All = new[]
     {
         Course("Italian Game", "Italian-Game|Giuoco-Piano",
@@ -53,7 +56,13 @@ public static class OpeningCourses
         Course("Caro-Kann Defense", "Caro-Kann-Defense",
             ("Advance Variation", "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4 Ne7"),
             ("Classical Variation", "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7"),
-            ("Exchange Variation", "e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4")),
+            ("Exchange Variation", "e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4"),
+            ("Advance with 4.h4", "e4 c6 d4 d5 e5 Bf5 h4 h5 Bg5 Qb6 Bd3 Bxd3 Qxd3 e6"),
+            ("Fantasy Variation", "e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3 Bg4 Bc4 Nd7")),
+        Course(CaroKannKnights, "Caro-Kann-Defense-Two-Knights",
+            ("Two Knights, ...Bg4", "e4 c6 Nf3 d5 Nc3 Bg4 h3 Bxf3 Qxf3 e6 d3 Nf6"),
+            ("Two Knights, ...dxe4", "e4 c6 Nf3 d5 Nc3 dxe4 Nxe4 Nf6 Nxf6+ exf6 d4 Bd6 Be2 O-O"),
+            ("Exchange on d5", "e4 c6 Nf3 d5 exd5 cxd5 d4 Nf6 Nc3 Nc6 Bb5 e6 O-O Bd6")),
         Course("Scandinavian Defense", "Scandinavian-Defense",
             ("Main Line", "e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5"),
             ("Modern Variation", "e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6 c4 Nb6 Nc3 Bg7"),
@@ -82,6 +91,12 @@ public static class OpeningCourses
             ("Main Line", "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O"),
             ("Early ...Qb6", "d4 d5 Bf4 c5 e3 Nc6 c3 Nf6 Nf3 Qb6 Qb3 c4 Qc2 g6"),
             ("Against ...g6", "d4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Be2 d6 h3 c5")),
+        Course(Torre, "Torre-Attack|Queens-Pawn-Game-Torre-Attack|Queens-Pawn-Game-Krause-Variation",
+            ("Against ...d5 and ...Nf6", "d4 d5 Nf3 Nf6 Bg5 h6 Bh4 e6 e3 Be7 Nbd2 O-O Bd3 c5 c3 Nc6"),
+            ("Against ...Bf5", "d4 d5 Nf3 Nf6 Bg5 Bf5 e3 e6 c4 c6 Nc3 Nbd7"),
+            ("Against ...c5", "d4 d5 Nf3 c5 c3 Nc6 Bf4 Nf6 e3 e6 Nbd2 Bd6 Bg3 O-O"),
+            ("Against ...g6", "d4 Nf6 Nf3 g6 Bg5 Bg7 Nbd2 O-O c3 d6 e4 h6 Bh4 c5"),
+            ("Against ...e6", "d4 Nf6 Nf3 e6 Bg5 c5 e3 Be7 Nbd2 d5 c3 Nc6 Bd3 O-O")),
         Course("King's Indian Defense", "Kings-Indian-Defense",
             ("Classical Variation", "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6"),
             ("Sämisch Variation", "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5 d5 Nh5"),
@@ -109,5 +124,24 @@ public static class OpeningCourses
         // Le système de Londres est souvent rangé sous "Queens-Pawn-Opening-...-London-System".
         => slug.Contains("London-System")
             ? ByName("London System")
-            : All.FirstOrDefault(c => c.Slugs.Any(s => slug.StartsWith(s, StringComparison.OrdinalIgnoreCase)));
+            : All.SelectMany(c => c.Slugs, (Course, Slug) => (Course, Slug))
+                .Where(x => slug.StartsWith(x.Slug, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x => x.Slug.Length) // le plus précis d'abord
+                .Select(x => x.Course).FirstOrDefault();
+
+    /// <summary>
+    /// Cours correspondant à une partie. Les noms des sites sont trop vagues pour certains systèmes
+    /// ("Queen's Pawn Game", "Caro-Kann Defense") : on regarde alors les premiers coups.
+    /// </summary>
+    public static OpeningCourse? For(PlayedGame game)
+    {
+        var white = game.Moves.Take(6).Where((_, i) => i % 2 == 0).ToList();
+        if (white.Count == 3)
+        {
+            if (white[0] == "d4" && white.Contains("Nf3") && white.Contains("Bg5")) return ByName(Torre);
+            if (white[0] == "e4" && game.Moves[1] == "c6" && white[1] is ("Nf3" or "Nc3") && white[2] != "d4"
+                && game.Moves[3] == "d5") return ByName(CaroKannKnights);
+        }
+        return BySlug(game.OpeningSlug);
+    }
 }

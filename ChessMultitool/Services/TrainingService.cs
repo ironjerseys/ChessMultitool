@@ -8,8 +8,8 @@ namespace ChessMultitool.Services;
 public static class TrainingService
 {
     private const string PlanKey = "training_plan";
-    private const int GamesToScan = 60;   // pour les statistiques
-    private const int GamesToAnalyze = 10; // relues par le moteur
+    private const int GamesToScan = 100;  // pour les statistiques
+    private const int GamesToAnalyze = 20; // relues par le moteur
     private const int PuzzlesPerLesson = 5;
     private static readonly TimeSpan AnalysisBudget = TimeSpan.FromSeconds(20);
 
@@ -48,14 +48,18 @@ public static class TrainingService
             return course.Lines.Select(line => LessonExercise.FromLine(line, step.Side)).ToList();
         }
 
-        // Les plus proches du niveau du joueur, tirés au sort puis servis du plus facile au plus dur.
+        // La révision prend un puzzle par thème, une étape normale cinq du même. Du plus facile au plus dur.
         var puzzles = await PuzzlesService.EnsurePuzzlesCachedAsync(5000);
-        return puzzles
-            .Where(p => p.Themes.Contains(step.Focus))
-            .OrderBy(p => Math.Abs(p.Rating - rating))
-            .Take(PuzzlesPerLesson * 5)
-            .OrderBy(_ => Random.Shared.Next())
-            .Take(PuzzlesPerLesson)
+        var themes = step.Focus.Split('|');
+        int perTheme = step.Kind == StepKind.Review ? 1 : PuzzlesPerLesson;
+        return themes
+            .SelectMany(theme => puzzles
+                .Where(p => p.Themes.Contains(theme))
+                .OrderBy(p => Math.Abs(p.Rating - rating)) // proches du niveau du joueur, puis tirés au sort
+                .Take(PuzzlesPerLesson * 5)
+                .OrderBy(_ => Random.Shared.Next())
+                .Take(perTheme))
+            .DistinctBy(p => p.Id)
             .OrderBy(p => p.Rating)
             .Select(p => LessonExercise.FromPuzzle(step.Title, p.Fen, p.Moves))
             .ToList();

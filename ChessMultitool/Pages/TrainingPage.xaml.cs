@@ -17,7 +17,7 @@ public partial class TrainingPage : ContentPage
     private static readonly int[] Offsets = { 0, 70, 0, -70 };
 
     /// <summary>Étapes à venir : visibles sur le chemin, pas encore jouables.</summary>
-    private static readonly string[] ComingSoon = { "Second opening", "Middlegame plans", "Time management" };
+    private static readonly string[] ComingSoon = { "Middlegame plans", "Time management" };
 
     private TrainingPlan? plan;
     private CancellationTokenSource? scanCts;
@@ -202,6 +202,7 @@ public partial class TrainingPage : ContentPage
     {
         StepKind.Opening => "♞",
         StepKind.Tactics => "♛",
+        StepKind.Review => "★",
         _ => "♚"
     };
 
