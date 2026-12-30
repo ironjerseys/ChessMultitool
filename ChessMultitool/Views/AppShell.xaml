@@ -13,11 +13,11 @@
     Title="ChessMultitool">
 
     <TabBar>
+        <ShellContent Title="Home" Icon="BottomBarIcons/home.png" Route="HomePage" ContentTemplate="{DataTemplate local:TrainingPage}" />
+
         <ShellContent Title="Play" Icon="BottomBarIcons/explorer.png" Route="PlayPage" ContentTemplate="{DataTemplate local:AILevelSelectionPage}" />
 
         <ShellContent Title="Puzzles" Icon="BottomBarIcons/puzzles.png" Route="PuzzlesPage" ContentTemplate="{DataTemplate local:PuzzlesPage}" />
-
-        <ShellContent Title="Library" Icon="BottomBarIcons/library.png" Route="PuzzleListPage" ContentTemplate="{DataTemplate local:PuzzleListPage}" />
 
         <ShellContent Title="Tools" Icon="BottomBarIcons/tools.png" Route="ToolsPage" ContentTemplate="{DataTemplate local:ToolsPage}" />
 

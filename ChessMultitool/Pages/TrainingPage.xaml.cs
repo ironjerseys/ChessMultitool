@@ -4,7 +4,7 @@ using Microsoft.Maui.Controls.Shapes;
 
 namespace ChessMultitool;
 
-/// <summary>Scan du joueur, axes d'amélioration et chemin d'étapes à valider dans l'ordre.</summary>
+/// <summary>Page d'accueil : scan du joueur, axes d'amélioration et chemin d'étapes à valider dans l'ordre.</summary>
 public partial class TrainingPage : ContentPage
 {
     private static readonly Color Gold = Color.FromArgb("#C8963E");
@@ -71,7 +71,22 @@ public partial class TrainingPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        ShowPlan(); // une leçon a pu être validée entre-temps
+        BackBtn.IsVisible = Navigation.NavigationStack.Count > 1; // ouverte depuis Stats, pas comme accueil
+        ReloadPlan();
+        ShowPlan();
+    }
+
+    /// <summary>Une leçon a pu être validée, ou un autre joueur scanné depuis la page Stats.</summary>
+    private void ReloadPlan()
+    {
+        if (scanCts != null || TrainingService.Load() is not TrainingPlan saved) return;
+        bool otherPlayer = saved.Source != plan?.Source || saved.Username != plan?.Username;
+        if (otherPlayer)
+        {
+            SelectSource(saved.Source);
+            UsernameEntry.Text = saved.Username;
+        }
+        plan = saved;
     }
 
     private async void OnBackClicked(object sender, EventArgs e)

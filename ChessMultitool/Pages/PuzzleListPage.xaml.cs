@@ -24,13 +24,19 @@ public partial class PuzzleListPage : ContentPage
 
     private bool filtersInitialized = false;
 
+    // Page et filtres retrouvés à la prochaine ouverture (la page est recréée à chaque fois)
+    private static int savedPage, savedTheme, savedRating;
+
     // Indices globaux (dans PuzzleStore.Puzzles) des puzzles passant les filtres
     private List<int> filteredIndices = new();
 
     public PuzzleListPage()
     {
         InitializeComponent();
+        currentPage = savedPage;
     }
+
+    private async void OnBackClicked(object? sender, EventArgs e) => await Navigation.PopAsync();
 
     protected override void OnAppearing()
     {
@@ -53,6 +59,10 @@ public partial class PuzzleListPage : ContentPage
     {
         base.OnDisappearing();
         PuzzleStore.PuzzlesLoaded -= OnPuzzlesLoaded;
+        if (!filtersInitialized) return;
+        savedPage = currentPage;
+        savedTheme = ThemeFilterPicker.SelectedIndex;
+        savedRating = RatingFilterPicker.SelectedIndex;
     }
 
     private void OnPuzzlesLoaded()
@@ -62,7 +72,7 @@ public partial class PuzzleListPage : ContentPage
             PuzzleStore.PuzzlesLoaded -= OnPuzzlesLoaded;
             InitFilters();
             ApplyFilters();
-            ShowPage(0);
+            ShowPage(currentPage);
         });
     }
 
@@ -70,8 +80,6 @@ public partial class PuzzleListPage : ContentPage
     private void InitFilters()
     {
         if (filtersInitialized || PuzzleStore.Puzzles.Count == 0) return;
-        filtersInitialized = true;
-
         var themes = PuzzleStore.Puzzles
             .SelectMany(p => p.Themes)
             .Distinct()
@@ -80,10 +88,11 @@ public partial class PuzzleListPage : ContentPage
         var themeItems = new List<string> { AnyThemeLabel };
         themeItems.AddRange(themes);
         ThemeFilterPicker.ItemsSource = themeItems;
-        ThemeFilterPicker.SelectedIndex = 0;
+        ThemeFilterPicker.SelectedIndex = savedTheme;
 
         RatingFilterPicker.ItemsSource = RatingBuckets.Select(b => b.Label).ToList();
-        RatingFilterPicker.SelectedIndex = 0;
+        RatingFilterPicker.SelectedIndex = savedRating;
+        filtersInitialized = true; // après la restauration, qui ne doit pas ramener à la page 1
     }
 
     /// <summary>Recalcule la liste des indices passant les filtres courants.</summary>
@@ -165,7 +174,7 @@ public partial class PuzzleListPage : ContentPage
     {
         if (e.Parameter is not PuzzleListItem item) return;
         PuzzleStore.PendingIndex = item.GlobalIndex;
-        await Shell.Current.GoToAsync("//PuzzlesPage");
+        await Navigation.PopAsync();
     }
 }
 

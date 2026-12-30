@@ -10,8 +10,12 @@
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="0">
 
         <!-- ── Header ── -->
-        <Grid Grid.Row="0" Padding="20,52,20,12" ColumnDefinitions="*,Auto">
-            <Label Grid.Column="0"
+        <Grid Grid.Row="0" Padding="16,44,20,12" ColumnDefinitions="48,*,Auto" ColumnSpacing="14">
+            <Button Text="←" Clicked="OnBackClicked"
+                    SemanticProperties.Description="Back"
+                    BackgroundColor="#1E1E1E" TextColor="#AAAAAA"
+                    FontSize="20" CornerRadius="12" HeightRequest="48" Padding="0" />
+            <Label Grid.Column="1"
                    Text="LIBRARY"
                    FontSize="11"
                    FontAttributes="Bold"
@@ -19,7 +23,7 @@
                    TextColor="#555555"
                    VerticalTextAlignment="Center" />
             <Label x:Name="PageCountLabel"
-                   Grid.Column="1"
+                   Grid.Column="2"
                    Text=""
                    FontSize="12"
                    TextColor="#666666"

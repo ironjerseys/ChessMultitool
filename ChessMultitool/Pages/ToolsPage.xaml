@@ -27,27 +27,6 @@
                    TextColor="#777777"
                    Margin="0,4,0,28" />
 
-            <!-- ── Training path ── -->
-            <Border BackgroundColor="#1A1A1A"
-                    Stroke="#C8963E"
-                    StrokeThickness="1"
-                    StrokeShape="RoundRectangle 16"
-                    Padding="16,20"
-                    Margin="0,0,0,12">
-                <Border.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnOpenTrainingClicked" />
-                </Border.GestureRecognizers>
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="Training path"
-                           FontSize="18"
-                           FontAttributes="Bold"
-                           TextColor="#EEEEEE" />
-                    <Label Text="Scan your Chess.com or Lichess games and work on your weak points, step by step."
-                           FontSize="12"
-                           TextColor="#AAAAAA" />
-                </VerticalStackLayout>
-            </Border>
-
             <!-- ── Tool cards ── -->
             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
                   ColumnSpacing="12" RowSpacing="12">

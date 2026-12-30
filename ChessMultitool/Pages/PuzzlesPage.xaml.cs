@@ -725,6 +725,12 @@ public partial class PuzzlesPage : ContentPage
         await Navigation.PushAsync(new AnalysisPage(p.Fen, played, isFlipped));
     }
 
+    /// <summary>Ouvre la liste des puzzles ; le choix revient par PuzzleStore.PendingIndex.</summary>
+    private async void OnLibraryClicked(object sender, EventArgs e)
+    {
+        await Navigation.PushAsync(new PuzzleListPage());
+    }
+
     private void OnHintClicked(object sender, EventArgs e)
     {
         if (PromotionContainer.IsVisible) return; // ignore during promotion choice

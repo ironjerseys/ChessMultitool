@@ -5,14 +5,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     BackgroundColor="#111111"
     Shell.NavBarIsVisible="False"
-    Shell.TabBarIsVisible="False"
     Title="Training">
 
     <ScrollView>
         <VerticalStackLayout Padding="20,44,20,40" Spacing="0" MaximumWidthRequest="560">
 
             <Grid ColumnDefinitions="48,*,48" Margin="0,0,0,20">
-                <Button Text="←" Clicked="OnBackClicked"
+                <Button x:Name="BackBtn" Text="←" Clicked="OnBackClicked" IsVisible="False"
                         SemanticProperties.Description="Back"
                         BackgroundColor="#1E1E1E" TextColor="#AAAAAA"
                         FontSize="20" CornerRadius="12" HeightRequest="48" Padding="0" />

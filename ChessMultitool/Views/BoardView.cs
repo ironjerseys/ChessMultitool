@@ -44,7 +44,13 @@ public class BoardView : ContentView
         root.GestureRecognizers.Add(tap);
         Content = root;
 
-        SizeChanged += (_, _) => { if (Width > 0) HeightRequest = Width; };
+        // Hauteur de départ non nulle : sur Android, un redimensionnement demandé pendant la mise en page
+        // peut être ignoré, et l'échiquier resterait invisible.
+        HeightRequest = 360;
+        SizeChanged += (_, _) => Dispatcher.Dispatch(() =>
+        {
+            if (Width > 0 && Math.Abs(HeightRequest - Width) > 0.5) HeightRequest = Width;
+        });
     }
 
     private static Grid CreateLayer(int zIndex)

@@ -11,14 +11,21 @@
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="0">
 
         <!-- ── Title ── -->
-        <Label Grid.Row="0"
-               Text="PUZZLES"
-               FontSize="13"
-               FontAttributes="Bold"
-               CharacterSpacing="3"
-               TextColor="#555555"
-               HorizontalTextAlignment="Center"
-               Padding="20,52,20,4" />
+        <Grid Grid.Row="0" Padding="16,44,16,4" ColumnDefinitions="96,*,96">
+            <Label Grid.Column="1"
+                   Text="PUZZLES"
+                   FontSize="13"
+                   FontAttributes="Bold"
+                   CharacterSpacing="3"
+                   TextColor="#555555"
+                   HorizontalTextAlignment="Center"
+                   VerticalTextAlignment="Center" />
+            <Button Grid.Column="2"
+                    Text="Library"
+                    Clicked="OnLibraryClicked"
+                    BackgroundColor="#1E1E1E" TextColor="#C8963E"
+                    FontSize="14" CornerRadius="12" HeightRequest="48" Padding="0" />
+        </Grid>
 
         <!-- ── Info row (turn / rating / analysis) — même taille et disposition que les boutons du bas ── -->
         <Grid Grid.Row="1" Padding="16,8,16,8" ColumnDefinitions="*,*,*" ColumnSpacing="8">
