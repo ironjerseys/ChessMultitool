@@ -34,7 +34,8 @@ public class BoardView : ContentView
         for (int r = 0; r < 8; r++)
             for (int c = 0; c < 8; c++)
             {
-                highlightGrid.Add(highlights[r, c] = new BoxView { Color = Colors.Transparent }, c, r);
+                // BackgroundColor et non Color : le style global des BoxView impose un fond gris opaque.
+                highlightGrid.Add(highlights[r, c] = new BoxView { BackgroundColor = Colors.Transparent }, c, r);
                 pieceGrid.Add(pieces[r, c] = new Image { Aspect = Aspect.AspectFit }, c, r);
             }
 
@@ -44,8 +45,7 @@ public class BoardView : ContentView
         root.GestureRecognizers.Add(tap);
         Content = root;
 
-        // Hauteur de départ non nulle : sur Android, un redimensionnement demandé pendant la mise en page
-        // peut être ignoré, et l'échiquier resterait invisible.
+        // Garde un plateau carré, comme sur les autres pages.
         HeightRequest = 360;
         SizeChanged += (_, _) => Dispatcher.Dispatch(() =>
         {
@@ -92,13 +92,13 @@ public class BoardView : ContentView
         foreach (var square in squares)
         {
             var (r, c) = Orient(square.Row, square.Column);
-            highlights[r, c].Color = color;
+            highlights[r, c].BackgroundColor = color;
         }
     }
 
     private void ClearHighlights()
     {
-        foreach (var box in highlights) box.Color = Colors.Transparent;
+        foreach (var box in highlights) box.BackgroundColor = Colors.Transparent;
     }
 
     private (int row, int col) Orient(int row, int col) => flipped ? (7 - row, 7 - col) : (row, col);

@@ -276,6 +276,7 @@ public partial class TrainingPage : ContentPage
                 HeightRequest = 8,
                 CornerRadius = 4,
                 Color = completed ? Green : Color.FromArgb("#333333"),
+                BackgroundColor = Colors.Transparent, // sinon le style global dessine un carré gris derrière
                 HorizontalOptions = LayoutOptions.Center,
                 Margin = new Thickness(0, d == 1 ? 12 : 5, 0, d == dots ? 12 : 5),
                 TranslationX = from + (to - from) * d / (dots + 1)
